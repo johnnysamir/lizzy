@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lizzy — Laboratorio Léxico | jvargas.com.ar</title>
+  <link rel="icon" type="image/png" href="assets/logo_jvargas.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/lizzy.css" />
+</head>
+<body>
+  <div class="aurora-bg" aria-hidden="true"></div>
+
+  <div class="studio-shell">
+    <!-- Panel lateral de control y marca -->
+    <aside class="dock" aria-label="Controles de Lizzy">
+      <div class="dock-brand">
+        <a href="https://jvargas.com.ar" target="_blank" rel="noopener noreferrer" class="brand-badge" title="Ir a jvargas.com.ar">
+          <img src="assets/logo_jvargas.png" alt="Logo jvargas.com.ar" class="brand-logo" />
+        </a>
+        <div class="brand-text">
+          <h1 class="brand-title">LIZZY</h1>
+          <span class="brand-sub">Laboratorio Léxico</span>
+        </div>
+      </div>
+
+      <section class="dock-card" aria-label="Modo de juego">
+        <div class="dock-label">MODO DE JUEGO</div>
+        <div class="pill-group" role="tablist" aria-label="Seleccionar modo">
+          <button type="button" class="pill-btn is-active" data-mode="daily">Diario</button>
+          <button type="button" class="pill-btn" data-mode="unlimited">Ilimitado</button>
+          <button type="button" class="pill-btn" data-mode="challenge">Reto</button>
+        </div>
+      </section>
+
+      <section class="dock-card" aria-label="Longitud de palabra">
+        <div class="dock-label">LETRAS POR PALABRA</div>
+        <div class="length-group" role="group" aria-label="Selector de longitud">
+          <button type="button" class="len-btn" data-len="4">4</button>
+          <button type="button" class="len-btn is-active" data-len="5">5</button>
+          <button type="button" class="len-btn" data-len="6">6</button>
+          <button type="button" class="len-btn" data-len="7">7</button>
+          <button type="button" class="len-btn" data-len="8">8</button>
+        </div>
+      </section>
+
+      <section class="dock-card telemetry-card" aria-label="Telemetría de partida">
+        <div class="telemetry-row">
+          <div>
+            <div class="tele-k">ESTADO</div>
+            <div class="tele-v" id="hud-mode-label">Diario · 5L</div>
+          </div>
+          <div>
+            <div class="tele-k">INTENTOS</div>
+            <div class="tele-v mono" id="hud-attempts">0 / 6</div>
+          </div>
+        </div>
+        <div class="telemetry-row">
+          <div>
+            <div class="tele-k">RACHA</div>
+            <div class="tele-v mono" id="hud-streak">0</div>
+          </div>
+          <div>
+            <div class="tele-k">VICTORIAS</div>
+            <div class="tele-v mono" id="hud-winrate">0%</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="dock-actions">
+        <button type="button" class="action-btn" id="btn-new-game" title="Nueva partida">
+          <span>↻ Nueva palabra</span>
+        </button>
+        <button type="button" class="action-btn" id="btn-create-challenge" title="Crear reto para amigos">
+          <span>✦ Crear reto</span>
+        </button>
+      </div>
+
+      <div class="dock-footer">
+        <button type="button" class="icon-pill" id="btn-help" aria-label="Cómo jugar">? Reglas</button>
+        <button type="button" class="icon-pill" id="btn-stats" aria-label="Estadísticas">▤ Stats</button>
+        <button type="button" class="icon-pill" id="btn-settings" aria-label="Ajustes">⚙ Ajustes</button>
+        <button type="button" class="icon-pill" id="btn-theme" aria-label="Cambiar tema">◐ Tema</button>
+      </div>
+    </aside>
+
+    <!-- Escenario principal del tablero -->
+    <main class="stage">
+      <div class="stage-banner" id="challenge-banner" hidden>
+        <span class="banner-tag">RETO PRIVADO</span>
+        <span id="challenge-banner-text"></span>
+      </div>
+
+      <div class="toast-slot" aria-live="polite">
+        <div class="toast" id="toast" hidden></div>
+      </div>
+
+      <section class="board-card" aria-label="Tablero de Lizzy">
+        <div class="board" id="board" role="grid" aria-label="Cuadrícula de intentos"></div>
+      </section>
+
+      <section class="keyboard-card" aria-label="Teclado en pantalla">
+        <div class="keyboard" id="keyboard"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Cómo jugar -->
+  <div class="modal-backdrop" id="modal-help" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <div class="modal-head">
+        <h2 id="help-title">Cómo jugar a Lizzy</h2>
+        <button type="button" class="modal-close" data-close="modal-help" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Descifra la palabra oculta en español. Puedes elegir palabras de <strong>4, 5, 6, 7 u 8 letras</strong> en el panel lateral.</p>
+        <p>Tras cada intento, las fichas cambian de color:</p>
+        <div class="legend-list">
+          <div class="legend-item">
+            <span class="mini-tile is-correct">L</span>
+            <span><strong>Turquesa:</strong> La letra está en la palabra y en la posición exacta.</span>
+          </div>
+          <div class="legend-item">
+            <span class="mini-tile is-present">I</span>
+            <span><strong>Naranja coral:</strong> La letra existe en la palabra, pero en otra posición.</span>
+          </div>
+          <div class="legend-item">
+            <span class="mini-tile is-absent">Z</span>
+            <span><strong>Pizarra:</strong> La letra no forma parte de la palabra.</span>
+          </div>
+        </div>
+        <p class="muted-note">Consejo: haz clic en cualquier casilla de la fila activa (o usa ← / →) para corregir una letra puntual. Los acentos se normalizan automáticamente y la <strong>Ñ</strong> tiene su propia tecla.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Estadísticas / Fin de partida -->
+  <div class="modal-backdrop" id="modal-stats" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+      <div class="modal-head">
+        <h2 id="stats-title">Estadísticas de Lizzy</h2>
+        <button type="button" class="modal-close" data-close="modal-stats" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="endgame-summary" class="endgame-box" hidden>
+          <div class="endgame-status" id="endgame-status"></div>
+          <div class="endgame-word" id="endgame-word"></div>
+          <div class="endgame-actions">
+            <button type="button" class="primary-btn" id="btn-share-result">Copiar resultado</button>
+            <button type="button" class="secondary-btn" id="btn-play-again">Jugar otra</button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box"><span class="stat-num" id="st-played">0</span><span class="stat-lbl">Jugadas</span></div>
+          <div class="stat-box"><span class="stat-num" id="st-won">0</span><span class="stat-lbl">Victorias</span></div>
+          <div class="stat-box"><span class="stat-num" id="st-streak">0</span><span class="stat-lbl">Racha</span></div>
+          <div class="stat-box"><span class="stat-num" id="st-best">0</span><span class="stat-lbl">Mejor racha</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Crear Reto para Amigos -->
+  <div class="modal-backdrop" id="modal-challenge" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="challenge-title">
+      <div class="modal-head">
+        <h2 id="challenge-title">Crear reto para amigos</h2>
+        <button type="button" class="modal-close" data-close="modal-challenge" aria-label="Cerrar">✕</button>
+      </div>
+      <form class="modal-body form-stack" id="challenge-form">
+        <label class="field">
+          <span>Palabra secreta (4 a 8 letras)</span>
+          <input type="text" id="ch-word" maxlength="8" minlength="4" required placeholder="Ej: CAMINO" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Pista opcional</span>
+          <input type="text" id="ch-hint" maxlength="60" placeholder="Ej: Algo que se recorre a pie" />
+        </label>
+        <label class="field">
+          <span>Tu nombre (opcional)</span>
+          <input type="text" id="ch-author" maxlength="24" placeholder="Ej: Johnny" />
+        </label>
+        <button type="submit" class="primary-btn">Generar enlace de reto</button>
+        <div class="challenge-output" id="challenge-output" hidden>
+          <input type="text" id="ch-link" readonly />
+          <button type="button" class="secondary-btn" id="btn-copy-challenge">Copiar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Ajustes -->
+  <div class="modal-backdrop" id="modal-settings" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Ajustes de Lizzy</h2>
+        <button type="button" class="modal-close" data-close="modal-settings" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body settings-list">
+        <label class="toggle-row">
+          <div>
+            <strong>Aceptar cualquier combinación</strong>
+            <small>Permite enviar palabras que no estén en el diccionario.</small>
+          </div>
+          <input type="checkbox" id="opt-allow-any" />
+        </label>
+        <label class="toggle-row">
+          <div>
+            <strong>Modo alto contraste</strong>
+            <small>Aumenta la diferenciación visual de fichas exactas y presentes.</small>
+          </div>
+          <input type="checkbox" id="opt-high-contrast" />
+        </label>
+        <label class="toggle-row">
+          <div>
+            <strong>Tema claro (Papel Cálido)</strong>
+            <small>Alterna entre Midnight Aurora y Papel Cálido.</small>
+          </div>
+          <input type="checkbox" id="opt-light-theme" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

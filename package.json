@@ -1,0 +1,14 @@
+{
+  "name": "lizzy-word-game",
+  "version": "1.0.0",
+  "description": "Lizzy — Juego de palabras en español (4 a 8 letras) por jvargas.com.ar",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/game-logic.test.mjs"
+  },
+  "keywords": ["word-game", "spanish", "lizzy", "jvargas"],
+  "author": "jvargas.com.ar",
+  "license": "MIT"
+}
