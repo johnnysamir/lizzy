@@ -113,3 +113,14 @@ Sinónimo: venturoso.
   assert.deepEqual(parsed.synonyms, ["alegre", "contento", "dichoso", "venturoso"]);
   assert.deepEqual(parsed.antonyms, ["triste", "infeliz"]);
 });
+
+test("diccionario acepta palabras comunes como SALUDO, CASAS, TIEMPO, ESPAÑA", () => {
+  assert.equal(isValidDictionaryWord("CASA", 4), true);
+  assert.equal(isValidDictionaryWord("CASAS", 5), true);
+  assert.equal(isValidDictionaryWord("CAMPO", 5), true);
+  assert.equal(isValidDictionaryWord("SALUDO", 6), true);
+  assert.equal(isValidDictionaryWord("TIEMPO", 6), true);
+  assert.equal(isValidDictionaryWord("ESPAÑA", 6), true);
+  assert.equal(isValidDictionaryWord("VENTANA", 7), true);
+  assert.equal(isValidDictionaryWord("AVENTURA", 8), true);
+});
