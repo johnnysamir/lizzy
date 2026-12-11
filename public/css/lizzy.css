@@ -126,6 +126,12 @@ body {
   display: block;
 }
 
+.brand-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .brand-title {
   margin: 0;
   font-size: 1.65rem;
@@ -135,6 +141,16 @@ body {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.brand-version {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 1px 7px;
+  letter-spacing: 0.03em;
 }
 
 .brand-sub {
