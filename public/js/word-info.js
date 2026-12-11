@@ -3,7 +3,10 @@
  * y traducción al inglés (MyMemory) para la palabra de Lizzy.
  */
 
+import { DICTIONARY, normalizeSpanishWord } from "./words-es.js";
+
 const insightsCache = new Map();
+const raeVerifiedCache = new Map();
 
 function extractSpanishSection(text) {
   if (!text) return "";
@@ -65,12 +68,12 @@ export function parseWiktionaryExtract(extract) {
   return { definitions, synonyms, antonyms };
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs = 6000) {
+async function fetchJsonWithTimeout(url, timeoutMs = 6000, allowNonOk = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return null;
+    if (!res.ok && !allowNonOk) return null;
     return await res.json();
   } catch {
     return null;
@@ -143,4 +146,32 @@ export async function fetchWordInsights(wordUpper) {
   };
   insightsCache.set(key, result);
   return result;
+}
+
+export async function verifyWordInRae(wordUpper) {
+  const clean = normalizeSpanishWord(wordUpper);
+  if (!clean) return false;
+  if (raeVerifiedCache.has(clean)) return raeVerifiedCache.get(clean);
+
+  const lower = clean.toLowerCase();
+  const data = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(lower)}`, 4000, true);
+  if (data?.data?.word) {
+    raeVerifiedCache.set(clean, true);
+    DICTIONARY[clean.length]?.add(clean);
+    return true;
+  }
+
+  const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
+  const exactAccented = suggestions.find((s) => normalizeSpanishWord(s) === clean);
+  if (exactAccented) {
+    const retry = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(exactAccented)}`, 4000, true);
+    if (retry?.data?.word) {
+      raeVerifiedCache.set(clean, true);
+      DICTIONARY[clean.length]?.add(clean);
+      return true;
+    }
+  }
+
+  raeVerifiedCache.set(clean, false);
+  return false;
 }

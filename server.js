@@ -28,7 +28,7 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
 };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
     res.end("Method Not Allowed");
@@ -42,6 +42,27 @@ const server = http.createServer((req, res) => {
   } catch {
     res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
     res.end("Bad Request");
+    return;
+  }
+
+  const raeMatch = reqPath.match(/^\/api\/rae\/([a-zA-ZñÑáéíóúüÁÉÍÓÚÜ]{2,24})$/);
+  if (raeMatch && req.method === "GET") {
+    try {
+      const upstream = await fetch(`https://rae-api.com/api/words/${encodeURIComponent(raeMatch[1])}`, {
+        headers: { "User-Agent": "LizzyWordGame/1.0" },
+        signal: AbortSignal.timeout(5000),
+      });
+      const body = await upstream.text();
+      res.writeHead(upstream.status, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+        ...SECURITY_HEADERS,
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS });
+      res.end(JSON.stringify({ ok: false, error: "RAE_UNAVAILABLE" }));
+    }
     return;
   }
 

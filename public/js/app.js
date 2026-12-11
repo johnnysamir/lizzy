@@ -1,5 +1,5 @@
 import { normalizeSpanishWord } from "./words-es.js";
-import { fetchWordInsights } from "./word-info.js";
+import { fetchWordInsights, verifyWordInRae } from "./word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -65,6 +65,7 @@ const state = {
   cursorCol: 0,
   keyStates: {},
   status: "playing", // "playing" | "won" | "lost"
+  isCheckingWord: false,
   challengeMeta: null, // { word, hint, author }
   settings: safeReadJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
   stats: safeReadJson(STORAGE_KEYS.STATS, DEFAULT_STATS),
@@ -349,8 +350,8 @@ function openStatsModal(showEndgame = false) {
   document.getElementById("modal-stats").hidden = false;
 }
 
-function submitGuess() {
-  if (state.status !== "playing") return;
+async function submitGuess() {
+  if (state.status !== "playing" || state.isCheckingWord) return;
   const word = state.currentChars.join("");
   if (word.length !== state.length || state.currentChars.includes("")) {
     shakeActiveRow();
@@ -360,9 +361,18 @@ function submitGuess() {
 
   const mustValidateDict = !state.settings.allowAnyWord && state.mode !== "challenge";
   if (mustValidateDict && !isValidDictionaryWord(word, state.length)) {
-    shakeActiveRow();
-    showToast("Palabra no encontrada en el diccionario");
-    return;
+    state.isCheckingWord = true;
+    showToast("Consultando en la RAE...", 3000);
+    try {
+      const existsInRae = await verifyWordInRae(word);
+      if (!existsInRae) {
+        shakeActiveRow();
+        showToast("Palabra no encontrada en diccionario ni en la RAE");
+        return;
+      }
+    } finally {
+      state.isCheckingWord = false;
+    }
   }
 
   const evaluation = evaluateGuess(word, state.solution);
