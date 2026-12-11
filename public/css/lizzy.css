@@ -497,7 +497,9 @@ html[data-theme="light"] .tile.is-absent {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   width: 100%;
-  max-width: 440px;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
   padding: 20px;
   box-shadow: var(--shadow-card);
 }
@@ -556,6 +558,29 @@ html[data-theme="light"] .tile.is-absent {
   font-size: 0.84rem;
   color: var(--text-muted);
   line-height: 1.45;
+}
+
+.help-video-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.help-video-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-teal);
+  margin-bottom: 8px;
+}
+
+.help-video {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: #000;
+  display: block;
 }
 
 .stats-grid {

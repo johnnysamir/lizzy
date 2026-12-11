@@ -440,13 +440,21 @@ function buildShareText() {
   return `Lizzy (${modeLabel} · ${state.length}L) ${score}\n\n${grid}\n\njvargas.com.ar`;
 }
 
+function closeAllModals() {
+  document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    m.hidden = true;
+  });
+  const vid = document.getElementById("help-tutorial-video");
+  if (vid && !vid.paused) vid.pause();
+}
+
 // Eventos de teclado físico
 window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const anyModalOpen = [...document.querySelectorAll(".modal-backdrop")].some((m) => !m.hidden);
   if (anyModalOpen) {
     if (e.key === "Escape") {
-      document.querySelectorAll(".modal-backdrop").forEach((m) => { m.hidden = true; });
+      closeAllModals();
     }
     return;
   }
@@ -529,12 +537,22 @@ document.getElementById("btn-theme").addEventListener("click", () => {
 document.querySelectorAll("[data-close]").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.getElementById(btn.dataset.close).hidden = true;
+    if (btn.dataset.close === "modal-help") {
+      const vid = document.getElementById("help-tutorial-video");
+      if (vid && !vid.paused) vid.pause();
+    }
   });
 });
 
 document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
   backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop) backdrop.hidden = true;
+    if (e.target === backdrop) {
+      backdrop.hidden = true;
+      if (backdrop.id === "modal-help") {
+        const vid = document.getElementById("help-tutorial-video");
+        if (vid && !vid.paused) vid.pause();
+      }
+    }
   });
 });
 

@@ -19,6 +19,7 @@ const MIME_TYPES = {
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
+  ".mp4": "video/mp4",
 };
 
 const SECURITY_HEADERS = {
