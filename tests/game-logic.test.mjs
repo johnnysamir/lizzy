@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-es.js";
+import { parseWiktionaryExtract } from "../public/js/word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -86,4 +87,29 @@ test("encodeChallenge y decodeChallenge preservan Ñ, pista y autor", () => {
     author: "Johnny",
   });
   assert.equal(decodeChallenge("invalid-token-@@@"), null);
+});
+
+test("parseWiktionaryExtract extrae definiciones, sinónimos y antónimos del bloque Español", () => {
+  const sample = `
+== Inglés ==
+1
+Ignore this section.
+
+== Español ==
+==== Adjetivo ====
+1
+Que siente alegría o satisfacción.
+Sinónimos: alegre, contento, dichoso.
+Antónimos: triste, infeliz.
+2
+Afortunado o propicio.
+Sinónimo: venturoso.
+`;
+  const parsed = parseWiktionaryExtract(sample);
+  assert.deepEqual(parsed.definitions, [
+    "Que siente alegría o satisfacción.",
+    "Afortunado o propicio.",
+  ]);
+  assert.deepEqual(parsed.synonyms, ["alegre", "contento", "dichoso", "venturoso"]);
+  assert.deepEqual(parsed.antonyms, ["triste", "infeliz"]);
 });

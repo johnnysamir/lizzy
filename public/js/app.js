@@ -1,4 +1,5 @@
 import { normalizeSpanishWord } from "./words-es.js";
+import { fetchWordInsights } from "./word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -82,6 +83,12 @@ const els = {
   endgameSummary: document.getElementById("endgame-summary"),
   endgameStatus: document.getElementById("endgame-status"),
   endgameWord: document.getElementById("endgame-word"),
+  wiLoading: document.getElementById("wi-loading"),
+  wiContent: document.getElementById("wi-content"),
+  wiEnglish: document.getElementById("wi-english"),
+  wiDefs: document.getElementById("wi-defs"),
+  wiSyns: document.getElementById("wi-syns"),
+  wiAnts: document.getElementById("wi-ants"),
   stPlayed: document.getElementById("st-played"),
   stWon: document.getElementById("st-won"),
   stStreak: document.getElementById("st-streak"),
@@ -290,6 +297,38 @@ function recordResult(won) {
   safeWriteJson(STORAGE_KEYS.STATS, state.stats);
 }
 
+async function loadEndgameInsights(word) {
+  els.wiLoading.hidden = false;
+  els.wiContent.hidden = true;
+  const info = await fetchWordInsights(word);
+  if (state.solution !== word) return;
+
+  els.wiLoading.hidden = true;
+  els.wiContent.hidden = false;
+
+  if (!info) {
+    els.wiEnglish.textContent = "No disponible";
+    els.wiDefs.innerHTML = "";
+    const li = document.createElement("li");
+    li.textContent = "Sin conexión al diccionario.";
+    els.wiDefs.appendChild(li);
+    els.wiSyns.textContent = "—";
+    els.wiAnts.textContent = "—";
+    return;
+  }
+
+  els.wiEnglish.textContent = info.english || "Sin traducción";
+  els.wiDefs.innerHTML = "";
+  const defs = info.definitions.length > 0 ? info.definitions : ["Sin definición registrada en Wikcionario."];
+  for (const d of defs) {
+    const li = document.createElement("li");
+    li.textContent = d;
+    els.wiDefs.appendChild(li);
+  }
+  els.wiSyns.textContent = info.synonyms.length > 0 ? info.synonyms.join(", ") : "Sin sinónimos registrados";
+  els.wiAnts.textContent = info.antonyms.length > 0 ? info.antonyms.join(", ") : "Sin antónimos registrados";
+}
+
 function openStatsModal(showEndgame = false) {
   els.stPlayed.textContent = String(state.stats.played);
   els.stWon.textContent = String(state.stats.won);
@@ -303,6 +342,7 @@ function openStatsModal(showEndgame = false) {
         ? `¡Acertaste en ${state.guesses.length} de ${state.maxAttempts} intentos!`
         : "Se agotaron los intentos";
     els.endgameWord.textContent = state.solution;
+    loadEndgameInsights(state.solution);
   } else {
     els.endgameSummary.hidden = true;
   }

@@ -147,6 +147,27 @@
         <div id="endgame-summary" class="endgame-box" hidden>
           <div class="endgame-status" id="endgame-status"></div>
           <div class="endgame-word" id="endgame-word"></div>
+          <div class="word-insights" id="word-insights">
+            <div class="wi-loading" id="wi-loading">Buscando significado y traducción...</div>
+            <div class="wi-content" id="wi-content" hidden>
+              <div class="wi-row">
+                <span class="wi-label">En inglés:</span>
+                <span class="wi-badge" id="wi-english">—</span>
+              </div>
+              <div class="wi-block">
+                <span class="wi-label">Significado:</span>
+                <ul class="wi-defs" id="wi-defs"></ul>
+              </div>
+              <div class="wi-row">
+                <span class="wi-label">Sinónimos:</span>
+                <span class="wi-text" id="wi-syns">—</span>
+              </div>
+              <div class="wi-row">
+                <span class="wi-label">Antónimos:</span>
+                <span class="wi-text" id="wi-ants">—</span>
+              </div>
+            </div>
+          </div>
           <div class="endgame-actions">
             <button type="button" class="primary-btn" id="btn-share-result">Copiar resultado</button>
             <button type="button" class="secondary-btn" id="btn-play-again">Jugar otra</button>

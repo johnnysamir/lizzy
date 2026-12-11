@@ -612,6 +612,70 @@ html[data-theme="light"] .tile.is-absent {
   justify-content: center;
 }
 
+.word-insights {
+  text-align: left;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.word-insights [hidden] {
+  display: none;
+}
+
+.wi-loading {
+  color: var(--text-muted);
+  text-align: center;
+  font-style: italic;
+}
+
+.wi-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wi-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.wi-label {
+  font-weight: 700;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.wi-badge {
+  background: rgba(20, 184, 166, 0.16);
+  color: var(--accent-teal);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.8rem;
+}
+
+.wi-defs {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.wi-defs li {
+  margin-bottom: 2px;
+}
+
+.wi-text {
+  color: var(--text-main);
+}
+
 .primary-btn,
 .secondary-btn {
   border: none;
