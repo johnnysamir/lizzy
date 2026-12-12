@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-es.js";
-import { parseWiktionaryExtract } from "../public/js/word-info.js";
+import { buildWordHint, parseWiktionaryExtract } from "../public/js/word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -123,4 +123,15 @@ test("diccionario acepta palabras comunes como SALUDO, CASAS, TIEMPO, ESPAÑA", 
   assert.equal(isValidDictionaryWord("ESPAÑA", 6), true);
   assert.equal(isValidDictionaryWord("VENTANA", 7), true);
   assert.equal(isValidDictionaryWord("AVENTURA", 8), true);
+});
+
+test("buildWordHint enmascara la palabra objetivo y hace fallback seguro", () => {
+  const hint1 = buildWordHint("ARBOL", {
+    definitions: ["Un árbol es una planta de tronco leñoso."],
+    english: "tree",
+  });
+  assert.equal(hint1, "Pista: Un _____ es una planta de tronco leñoso. (Inglés: tree)");
+
+  const hint2 = buildWordHint("CAMPO", { definitions: [], english: "" });
+  assert.equal(hint2, 'Pista: empieza por "C" y termina en "O"');
 });

@@ -337,12 +337,65 @@ body {
   backdrop-filter: blur(16px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 16px 20px 20px;
   box-shadow: var(--shadow-card);
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   max-width: 620px;
+}
+
+.board-card-top {
+  width: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.hint-circle-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--accent-teal);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.92rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.hint-circle-btn:hover {
+  transform: scale(1.08);
+  border-color: var(--accent-teal);
+}
+
+.hint-circle-btn.is-active {
+  background: var(--accent-teal);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.hint-box[hidden] {
+  display: none;
+}
+
+.hint-box {
+  width: 100%;
+  background: rgba(20, 184, 166, 0.1);
+  border: 1px solid rgba(20, 184, 166, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  color: var(--text-main);
+  text-align: center;
 }
 
 .board {

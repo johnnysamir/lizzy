@@ -1,5 +1,5 @@
 import { normalizeSpanishWord } from "./words-es.js";
-import { fetchWordInsights, verifyWordInRae } from "./word-info.js";
+import { buildWordHint, fetchWordInsights, verifyWordInRae } from "./word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -74,6 +74,8 @@ const state = {
 const els = {
   board: document.getElementById("board"),
   keyboard: document.getElementById("keyboard"),
+  btnHint: document.getElementById("btn-hint"),
+  hintBox: document.getElementById("hint-box"),
   toast: document.getElementById("toast"),
   challengeBanner: document.getElementById("challenge-banner"),
   challengeBannerText: document.getElementById("challenge-banner-text"),
@@ -144,6 +146,9 @@ function startRound({ mode = state.mode, length = state.length, challenge = null
   state.keyStates = {};
   state.status = "playing";
   state.challengeMeta = challenge;
+  els.hintBox.hidden = true;
+  els.hintBox.textContent = "";
+  els.btnHint.classList.remove("is-active");
 
   if (mode === "challenge" && challenge) {
     state.solution = challenge.word;
@@ -528,6 +533,28 @@ document.getElementById("btn-create-challenge").addEventListener("click", () => 
 
 document.getElementById("btn-help").addEventListener("click", () => {
   document.getElementById("modal-help").hidden = false;
+});
+
+els.btnHint.addEventListener("click", async () => {
+  if (!els.hintBox.hidden) {
+    els.hintBox.hidden = true;
+    els.btnHint.classList.remove("is-active");
+    return;
+  }
+
+  els.btnHint.classList.add("is-active");
+  if (state.mode === "challenge" && state.challengeMeta?.hint) {
+    els.hintBox.textContent = `Pista: ${state.challengeMeta.hint}`;
+    els.hintBox.hidden = false;
+    return;
+  }
+
+  const targetWord = state.solution;
+  els.hintBox.textContent = "Buscando pista...";
+  els.hintBox.hidden = false;
+  const info = await fetchWordInsights(targetWord);
+  if (state.solution !== targetWord || els.hintBox.hidden) return;
+  els.hintBox.textContent = buildWordHint(targetWord, info);
 });
 
 document.getElementById("btn-stats").addEventListener("click", () => {

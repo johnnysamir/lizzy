@@ -175,3 +175,29 @@ export async function verifyWordInRae(wordUpper) {
   raeVerifiedCache.set(clean, false);
   return false;
 }
+
+export function buildWordHint(wordUpper, info) {
+  const clean = normalizeSpanishWord(wordUpper);
+  if (!clean) return "";
+
+  const maskTarget = (text) => {
+    // Enmascara apariciones exactas o sin acentos de la palabra objetivo en la definición
+    return text.replace(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+/g, (tok) =>
+      normalizeSpanishWord(tok) === clean ? "_____" : tok
+    );
+  };
+
+  if (info?.definitions?.length > 0) {
+    const def = maskTarget(info.definitions[0]);
+    if (info.english && normalizeSpanishWord(info.english) !== clean) {
+      return `Pista: ${def} (Inglés: ${info.english})`;
+    }
+    return `Pista: ${def}`;
+  }
+
+  if (info?.english && normalizeSpanishWord(info.english) !== clean) {
+    return `Pista: empieza por "${clean[0]}" · En inglés: "${info.english}"`;
+  }
+
+  return `Pista: empieza por "${clean[0]}" y termina en "${clean[clean.length - 1]}"`;
+}
