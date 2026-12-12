@@ -6,7 +6,7 @@
 import { DICTIONARY, normalizeSpanishWord } from "./words-es.js";
 
 const insightsCache = new Map();
-const raeVerifiedCache = new Map();
+const raeRecordCache = new Map();
 
 function extractSpanishSection(text) {
   if (!text) return "";
@@ -125,6 +125,55 @@ async function fetchEnglishTranslation(lowerWord) {
   return translated;
 }
 
+export function parseRaeMeanings(raeData) {
+  const meanings = raeData?.data?.meanings;
+  if (!Array.isArray(meanings)) return [];
+  const defs = [];
+  for (const m of meanings) {
+    const senses = Array.isArray(m?.senses) ? m.senses : [];
+    for (const s of senses) {
+      const raw = String(s?.raw || s?.description || "").trim();
+      if (raw && defs.length < 2) {
+        defs.push(raw);
+      }
+    }
+    if (defs.length >= 2) break;
+  }
+  return defs;
+}
+
+export async function fetchRaeRecord(wordUpper) {
+  const clean = normalizeSpanishWord(wordUpper);
+  if (!clean) return null;
+  if (raeRecordCache.has(clean)) return raeRecordCache.get(clean);
+
+  const lower = clean.toLowerCase();
+  let data = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(lower)}`, 4000, true);
+
+  if (!data?.data?.word) {
+    const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
+    const exactAccented = suggestions.find((s) => normalizeSpanishWord(s) === clean);
+    if (exactAccented) {
+      data = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(exactAccented)}`, 4000, true);
+    }
+  }
+
+  if (data?.data?.word) {
+    const record = {
+      exists: true,
+      lemma: data.data.word,
+      definitions: parseRaeMeanings(data),
+    };
+    raeRecordCache.set(clean, record);
+    DICTIONARY[clean.length]?.add(clean);
+    return record;
+  }
+
+  const missing = { exists: false, lemma: lower, definitions: [] };
+  raeRecordCache.set(clean, missing);
+  return missing;
+}
+
 export async function fetchWordInsights(wordUpper) {
   const key = String(wordUpper || "").trim().toUpperCase();
   if (!key) return null;
@@ -136,10 +185,20 @@ export async function fetchWordInsights(wordUpper) {
     fetchEnglishTranslation(lower),
   ]);
 
+  let definitions = wiki.definitions;
+  let lemma = wiki.lemma;
+  if (definitions.length === 0) {
+    const rae = await fetchRaeRecord(key);
+    if (rae?.exists && rae.definitions.length > 0) {
+      definitions = rae.definitions;
+      lemma = rae.lemma || lemma;
+    }
+  }
+
   const result = {
     word: key,
-    lemma: wiki.lemma,
-    definitions: wiki.definitions,
+    lemma,
+    definitions,
     synonyms: wiki.synonyms,
     antonyms: wiki.antonyms,
     english,
@@ -149,31 +208,8 @@ export async function fetchWordInsights(wordUpper) {
 }
 
 export async function verifyWordInRae(wordUpper) {
-  const clean = normalizeSpanishWord(wordUpper);
-  if (!clean) return false;
-  if (raeVerifiedCache.has(clean)) return raeVerifiedCache.get(clean);
-
-  const lower = clean.toLowerCase();
-  const data = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(lower)}`, 4000, true);
-  if (data?.data?.word) {
-    raeVerifiedCache.set(clean, true);
-    DICTIONARY[clean.length]?.add(clean);
-    return true;
-  }
-
-  const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
-  const exactAccented = suggestions.find((s) => normalizeSpanishWord(s) === clean);
-  if (exactAccented) {
-    const retry = await fetchJsonWithTimeout(`api/rae/${encodeURIComponent(exactAccented)}`, 4000, true);
-    if (retry?.data?.word) {
-      raeVerifiedCache.set(clean, true);
-      DICTIONARY[clean.length]?.add(clean);
-      return true;
-    }
-  }
-
-  raeVerifiedCache.set(clean, false);
-  return false;
+  const record = await fetchRaeRecord(wordUpper);
+  return Boolean(record?.exists);
 }
 
 export function buildWordHint(wordUpper, info) {

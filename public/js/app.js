@@ -234,6 +234,7 @@ function renderBoard() {
 
     els.board.appendChild(rowEl);
   }
+  updateIntroButtonState();
 }
 
 function renderKeyboard() {
@@ -248,6 +249,7 @@ function renderKeyboard() {
       btn.textContent = key;
       if (key === "INTRO" || key === "⌫") {
         btn.classList.add("is-wide");
+        if (key === "INTRO") btn.id = "kb-intro-btn";
       } else if (state.keyStates[key]) {
         btn.classList.add(`is-${state.keyStates[key]}`);
       }
@@ -256,6 +258,29 @@ function renderKeyboard() {
     }
     els.keyboard.appendChild(rowEl);
   }
+  updateIntroButtonState();
+}
+
+function updateIntroButtonState() {
+  const btn = document.getElementById("kb-intro-btn");
+  if (!btn) return;
+  btn.classList.remove("is-intro-valid", "is-intro-unknown");
+  if (state.status !== "playing") return;
+
+  const isComplete =
+    state.currentChars.length === state.length && !state.currentChars.includes("");
+  if (!isComplete) return;
+
+  const word = state.currentChars.join("");
+  const valid =
+    state.settings.allowAnyWord ||
+    state.mode === "challenge" ||
+    isValidDictionaryWord(word, state.length);
+
+  btn.classList.add(valid ? "is-intro-valid" : "is-intro-unknown");
+  btn.title = valid
+    ? "Palabra válida en el diccionario"
+    : "No está en el diccionario local (al pulsar INTRO se consultará en la RAE)";
 }
 
 function renderHud() {

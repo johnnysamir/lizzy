@@ -540,6 +540,18 @@ html[data-theme="light"] .tile.is-absent {
   opacity: 0.45;
 }
 
+.kb-key.is-intro-valid {
+  background: linear-gradient(135deg, var(--accent-teal), var(--accent-teal-deep));
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 4px 14px rgba(20, 184, 166, 0.4);
+}
+
+.kb-key.is-intro-unknown {
+  border-color: var(--accent-coral);
+  color: var(--accent-coral);
+}
+
 /* Modales */
 .modal-backdrop[hidden],
 .stage-banner[hidden],

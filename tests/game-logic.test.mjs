@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-es.js";
-import { buildWordHint, parseWiktionaryExtract } from "../public/js/word-info.js";
+import { buildWordHint, parseRaeMeanings, parseWiktionaryExtract } from "../public/js/word-info.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -134,4 +134,27 @@ test("buildWordHint enmascara la palabra objetivo y hace fallback seguro", () =>
 
   const hint2 = buildWordHint("CAMPO", { definitions: [], english: "" });
   assert.equal(hint2, 'Pista: empieza por "C" y termina en "O"');
+});
+
+test("parseRaeMeanings extrae hasta 2 definiciones limpias desde la respuesta de la RAE", () => {
+  const sampleRae = {
+    data: {
+      word: "saludo",
+      meanings: [
+        {
+          lemma: "saludo",
+          senses: [
+            { raw: "1. m. Acción y efecto de saludar." },
+            { raw: "2. m. Expresión cortés al encontrarse." },
+            { raw: "3. m. Tercera acepción omitida." },
+          ],
+        },
+      ],
+    },
+  };
+  assert.deepEqual(parseRaeMeanings(sampleRae), [
+    "1. m. Acción y efecto de saludar.",
+    "2. m. Expresión cortés al encontrarse.",
+  ]);
+  assert.deepEqual(parseRaeMeanings(null), []);
 });
