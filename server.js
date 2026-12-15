@@ -112,6 +112,7 @@ const server = http.createServer(async (req, res) => {
       const created = roomManager.createRoom({
         mode: body.mode,
         length: body.length,
+        maxRounds: body.maxRounds,
         hostName: body.hostName,
       });
       sendJson(res, 201, created);
@@ -169,7 +170,9 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (action === "rematch") {
-        const room = roomManager.rematch(code, body.playerId);
+        const room = roomManager.rematch(code, body.playerId, {
+          newSeries: Boolean(body.newSeries),
+        });
         sendJson(res, 200, { room });
         return;
       }

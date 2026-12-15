@@ -140,7 +140,14 @@ const els = {
   rmName: document.getElementById("rm-name"),
   rmMode: document.getElementById("rm-mode"),
   rmLen: document.getElementById("rm-len"),
+  rmRounds: document.getElementById("rm-rounds"),
   rmCode: document.getElementById("rm-code"),
+  studioShell: document.querySelector(".studio-shell"),
+  roomScoreboard: document.getElementById("room-scoreboard"),
+  sbRoundProgress: document.getElementById("sb-round-progress"),
+  sbChampion: document.getElementById("sb-champion"),
+  sbScores: document.getElementById("sb-scores"),
+  sbHistory: document.getElementById("sb-history"),
 };
 
 let toastTimer = null;
@@ -223,6 +230,8 @@ function startRound({ mode = state.mode, length = state.length, challenge = null
     disconnectRoomStream();
     state.room = null;
     els.roomPanel.hidden = true;
+    els.roomScoreboard.hidden = true;
+    els.studioShell.classList.remove("has-scoreboard");
   }
   stopTimedCountdown();
 
@@ -321,11 +330,16 @@ function renderRoomPanel() {
   const room = state.room;
   if (!room || state.mode !== "room") {
     els.roomPanel.hidden = true;
+    els.roomScoreboard.hidden = true;
+    els.studioShell.classList.remove("has-scoreboard");
     return;
   }
   els.roomPanel.hidden = false;
+  els.roomScoreboard.hidden = false;
+  els.studioShell.classList.add("has-scoreboard");
+
   els.roomModeTag.textContent = room.mode === "coop" ? "COOPERATIVO" : "COMPETITIVO";
-  els.roomCodeLabel.textContent = `SALA ${room.code} · R${room.round}`;
+  els.roomCodeLabel.textContent = `SALA ${room.code} · R${room.round}/${room.maxRounds || 5}`;
 
   if (room.mode === "coop" && room.coopStatus === "playing") {
     const isMyTurn = room.currentTurnPlayerId === state.roomPlayerId;
@@ -338,6 +352,7 @@ function renderRoomPanel() {
   }
 
   els.btnRoomRematch.hidden = state.status === "playing";
+  els.btnRoomRematch.textContent = room.seriesFinished ? "Nueva serie" : "Siguiente ronda";
   els.roomPlayers.innerHTML = "";
   for (const p of room.players) {
     const chip = document.createElement("span");
@@ -347,6 +362,67 @@ function renderRoomPanel() {
     const badge = p.status === "won" ? "✓" : p.status === "lost" ? "✕" : "•";
     chip.textContent = `${p.name} ${p.attempts}/${room.maxAttempts} ${badge}`;
     els.roomPlayers.appendChild(chip);
+  }
+
+  // Tablero derecho de rondas y puntajes
+  els.sbRoundProgress.textContent = `Ronda ${room.round} / ${room.maxRounds || 5}`;
+  const sortedPlayers = [...room.players].sort((a, b) => (b.score || 0) - (a.score || 0));
+
+  if (room.seriesFinished) {
+    const topScore = sortedPlayers[0]?.score || 0;
+    const leaders = sortedPlayers.filter((p) => (p.score || 0) === topScore && topScore > 0);
+    els.sbChampion.hidden = false;
+    els.sbChampion.textContent =
+      leaders.length > 0
+        ? `🏆 ${leaders.length > 1 ? "Empate" : "Campeón"}: ${leaders.map((l) => l.name).join(", ")} (${topScore})`
+        : "Serie finalizada sin puntos";
+  } else {
+    els.sbChampion.hidden = true;
+  }
+
+  els.sbScores.innerHTML = "";
+  for (const p of sortedPlayers) {
+    const row = document.createElement("div");
+    row.className = "sb-score-row";
+    const nameEl = document.createElement("span");
+    nameEl.textContent = p.isSelf ? `${p.name} (tú)` : p.name;
+    const scoreEl = document.createElement("strong");
+    scoreEl.className = "mono";
+    scoreEl.textContent = `${p.score || 0} pts`;
+    row.appendChild(nameEl);
+    row.appendChild(scoreEl);
+    els.sbScores.appendChild(row);
+  }
+
+  els.sbHistory.innerHTML = "";
+  const history = Array.isArray(room.roundHistory) ? room.roundHistory : [];
+  if (history.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "sb-empty";
+    empty.textContent = "Aún no termina ninguna ronda";
+    els.sbHistory.appendChild(empty);
+  } else {
+    for (const h of [...history].reverse()) {
+      const row = document.createElement("div");
+      row.className = "sb-hist-row";
+      const left = document.createElement("span");
+      left.innerHTML = "";
+      const num = document.createElement("span");
+      num.className = "mono";
+      num.textContent = `#${h.round} `;
+      const word = document.createElement("span");
+      word.className = "sb-hist-word";
+      word.textContent = h.word;
+      left.appendChild(num);
+      left.appendChild(word);
+
+      const winner = document.createElement("span");
+      winner.textContent =
+        h.winnerNames?.length > 0 ? `🏆 ${h.winnerNames.join(", ")}` : "Sin ganador";
+      row.appendChild(left);
+      row.appendChild(winner);
+      els.sbHistory.appendChild(row);
+    }
   }
 }
 
@@ -879,7 +955,8 @@ document.getElementById("btn-help").addEventListener("click", () => {
   document.getElementById("modal-help").hidden = false;
 });
 
-// Pista en 2 niveles: 1er clic = definición, 2do clic = revela 1 letra exacta
+// Pista progresiva en 3 niveles:
+// 1er clic = definición/traducción, 2do clic = sinónimos/letras clave, 3er+ clic = revela 1 letra
 els.btnHint.addEventListener("click", async () => {
   if (state.status !== "playing") return;
 
@@ -887,7 +964,7 @@ els.btnHint.addEventListener("click", async () => {
     state.hintLevel = 1;
     els.btnHint.classList.add("is-active");
     if (state.mode === "challenge" && state.challengeMeta?.hint) {
-      els.hintBox.textContent = `Pista: ${state.challengeMeta.hint} (Pulsa ? de nuevo para revelar 1 letra)`;
+      els.hintBox.textContent = `Pista 1/3: ${state.challengeMeta.hint} — Pulsa ? de nuevo para más ayuda`;
       els.hintBox.hidden = false;
       return;
     }
@@ -896,29 +973,39 @@ els.btnHint.addEventListener("click", async () => {
     els.hintBox.hidden = false;
     const info = await fetchWordInsights(targetWord);
     if (state.solution !== targetWord || state.hintLevel === 0) return;
-    els.hintBox.textContent = `${buildWordHint(targetWord, info)} (Pulsa ? otra vez para revelar 1 letra)`;
+    els.hintBox.textContent = `${buildWordHint(targetWord, info)} — Pulsa ? de nuevo para más ayuda`;
     return;
   }
 
   if (state.hintLevel === 1) {
-    const emptyOrWrongIdx = [];
-    for (let i = 0; i < state.length; i++) {
-      if (state.currentChars[i] !== state.solution[i]) emptyOrWrongIdx.push(i);
-    }
-    if (emptyOrWrongIdx.length > 0) {
-      const pick = emptyOrWrongIdx[Math.floor(Math.random() * emptyOrWrongIdx.length)];
-      state.currentChars[pick] = state.solution[pick];
-      state.hintsUsed += 1;
-      state.hintLevel = 2;
-      playSound("type", state.settings.soundEnabled);
-      renderBoard();
-      showToast(`Letra revelada en posición ${pick + 1}: ${state.solution[pick]}`);
-    }
+    state.hintLevel = 2;
+    const targetWord = state.solution;
+    const info = await fetchWordInsights(targetWord);
+    if (state.solution !== targetWord) return;
+    const syns = info?.synonyms?.length > 0 ? `Sinónimos: ${info.synonyms.slice(0, 3).join(", ")} · ` : "";
+    els.hintBox.textContent = `Pista 2/3: ${syns}Empieza por "${targetWord[0]}" y termina en "${targetWord[targetWord.length - 1]}" — Pulsa ? para revelar 1 letra`;
+    els.hintBox.hidden = false;
     return;
   }
 
-  // Tercer clic: ocultar/mostrar cuadro
-  els.hintBox.hidden = !els.hintBox.hidden;
+  const emptyOrWrongIdx = [];
+  for (let i = 0; i < state.length; i++) {
+    if (state.currentChars[i] !== state.solution[i]) emptyOrWrongIdx.push(i);
+  }
+  if (emptyOrWrongIdx.length > 0) {
+    const pick = emptyOrWrongIdx[Math.floor(Math.random() * emptyOrWrongIdx.length)];
+    state.currentChars[pick] = state.solution[pick];
+    state.hintsUsed += 1;
+    state.hintLevel = 3;
+    playSound("type", state.settings.soundEnabled);
+    renderBoard();
+    const msg = `Pista 3/3: Letra "${state.solution[pick]}" revelada en la posición ${pick + 1}`;
+    els.hintBox.textContent = msg;
+    els.hintBox.hidden = false;
+    showToast(msg);
+  } else {
+    els.hintBox.hidden = !els.hintBox.hidden;
+  }
 });
 
 document.getElementById("btn-stats").addEventListener("click", () => {
@@ -1035,6 +1122,7 @@ document.getElementById("room-create-form").addEventListener("submit", async (e)
       body: JSON.stringify({
         mode: els.rmMode.value,
         length: Number(els.rmLen.value),
+        maxRounds: Number(els.rmRounds.value),
         hostName,
       }),
     });
@@ -1103,7 +1191,10 @@ els.btnRoomRematch.addEventListener("click", async () => {
     const res = await fetch(`api/rooms/${encodeURIComponent(state.room.code)}/rematch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ playerId: state.roomPlayerId }),
+      body: JSON.stringify({
+        playerId: state.roomPlayerId,
+        newSeries: Boolean(state.room.seriesFinished),
+      }),
     });
     const data = await res.json();
     if (!res.ok) showToast(data.error || "No se pudo reiniciar");

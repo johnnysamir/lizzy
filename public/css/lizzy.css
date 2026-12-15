@@ -84,6 +84,11 @@ body {
   align-items: start;
 }
 
+.studio-shell.has-scoreboard {
+  max-width: 1380px;
+  grid-template-columns: 290px 1fr 270px;
+}
+
 /* Panel lateral (Dock) */
 .dock {
   background: var(--bg-elevated);
@@ -946,8 +951,82 @@ html[data-theme="light"] .tile.is-absent {
 
 .room-create-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: 1.4fr 0.9fr 1fr;
   gap: 8px;
+}
+
+.scoreboard[hidden],
+.sb-champion[hidden] {
+  display: none;
+}
+
+.scoreboard {
+  background: var(--bg-elevated);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scoreboard-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 8px;
+}
+
+.scoreboard-round {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-teal);
+}
+
+.sb-champion {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.2), rgba(249, 115, 22, 0.2));
+  border: 1px solid var(--accent-teal);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.sb-scores,
+.sb-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-score-row,
+.sb-hist-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 0.82rem;
+}
+
+.sb-hist-word {
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 700;
+  color: var(--accent-teal);
+}
+
+.sb-empty {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: center;
+  padding: 8px 0;
 }
 
 .room-join-row {
@@ -1066,8 +1145,18 @@ html[data-theme="light"] .tile.is-absent {
   80% { transform: translateX(5px); }
 }
 
+@media (max-width: 1120px) {
+  .studio-shell.has-scoreboard {
+    grid-template-columns: 290px 1fr;
+  }
+  .scoreboard {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 900px) {
-  .studio-shell {
+  .studio-shell,
+  .studio-shell.has-scoreboard {
     grid-template-columns: 1fr;
     padding: 12px;
     gap: 14px;

@@ -212,4 +212,25 @@ test("RoomManager soporta modo competitivo (versus) y cooperativo (coop) con rev
   assert.equal(rematch.round, 2);
   assert.equal(rematch.coopGuesses.length, 0);
   assert.equal(rematch.coopStatus, "playing");
+  assert.equal(rematch.roundHistory.length, 1);
+  assert.equal(rematch.roundHistory[0].word, "MONTE");
+  assert.deepEqual(rematch.roundHistory[0].winnerNames, ["Mar"]);
+
+  // Límite de rondas (maxRounds = 3)
+  const { room: limited, playerId: l1 } = rm.createRoom({ mode: "versus", length: 5, maxRounds: 3, hostName: "Leo" });
+  assert.equal(limited.maxRounds, 3);
+  for (let r = 1; r <= 3; r++) {
+    rm.rooms.get(limited.code).solution = "CAMPO";
+    const done = rm.submitGuess({ code: limited.code, playerId: l1, word: "CAMPO" });
+    if (r < 3) {
+      assert.equal(done.seriesFinished, false);
+      rm.rematch(limited.code, l1);
+    } else {
+      assert.equal(done.seriesFinished, true);
+      assert.throws(() => rm.rematch(limited.code, l1), /límite de 3 palabras/);
+      const reset = rm.rematch(limited.code, l1, { newSeries: true });
+      assert.equal(reset.round, 1);
+      assert.equal(reset.roundHistory.length, 0);
+    }
+  }
 });

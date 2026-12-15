@@ -23,7 +23,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">LIZZY</h1>
-            <span class="brand-version mono">v2.0.0</span>
+            <span class="brand-version mono">v2.1.0</span>
           </div>
           <span class="brand-sub">Laboratorio Léxico</span>
         </div>
@@ -135,6 +135,18 @@
         <div class="keyboard" id="keyboard"></div>
       </section>
     </main>
+
+    <!-- Tablero derecho de rondas y ganadores (visible en Sala) -->
+    <aside class="scoreboard" id="room-scoreboard" hidden aria-label="Marcador de rondas">
+      <div class="scoreboard-head">
+        <span class="dock-label">MARCADOR DE SALA</span>
+        <span class="mono scoreboard-round" id="sb-round-progress">Ronda 1 / 5</span>
+      </div>
+      <div class="sb-champion" id="sb-champion" hidden></div>
+      <div class="sb-scores" id="sb-scores"></div>
+      <div class="dock-label">HISTORIAL DE RONDAS</div>
+      <div class="sb-history" id="sb-history"></div>
+    </aside>
   </div>
 
   <!-- Modal: Cómo jugar -->
@@ -336,6 +348,15 @@
                 <option value="6">6 letras</option>
                 <option value="7">7 letras</option>
                 <option value="8">8 letras</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Palabras</span>
+              <select id="rm-rounds">
+                <option value="3">3 palabras</option>
+                <option value="5" selected>5 palabras</option>
+                <option value="7">7 palabras</option>
+                <option value="10">10 palabras</option>
               </select>
             </label>
           </div>

@@ -40,7 +40,7 @@ export class RoomManager {
     throw new Error("No se pudo generar código de sala.");
   }
 
-  createRoom({ mode = "versus", length = 5, hostName = "Anfitrión" } = {}) {
+  createRoom({ mode = "versus", length = 5, maxRounds = 5, hostName = "Anfitrión" } = {}) {
     this.cleanupExpired();
     if (this.rooms.size >= MAX_ROOMS) {
       // Expulsar la sala más antigua
@@ -53,6 +53,8 @@ export class RoomManager {
 
     const roomMode = mode === "coop" ? "coop" : "versus";
     const cleanLen = SUPPORTED_LENGTHS.includes(Number(length)) ? Number(length) : 5;
+    const allowedRounds = [3, 5, 7, 10];
+    const cleanMaxRounds = allowedRounds.includes(Number(maxRounds)) ? Number(maxRounds) : 5;
     const code = this.generateCode();
     const solution = getRandomWord(cleanLen);
     const maxAttempts = maxAttemptsForLength(cleanLen);
@@ -64,8 +66,10 @@ export class RoomManager {
       mode: roomMode,
       length: cleanLen,
       maxAttempts,
+      maxRounds: cleanMaxRounds,
       solution,
       round: 1,
+      roundHistory: [], // { round, word, winnerNames, attempts }
       turnIndex: 0,
       coopGuesses: [], // { word, evaluation, playerId, playerName }
       coopKeyStates: {},
@@ -74,6 +78,7 @@ export class RoomManager {
         {
           id: hostId,
           name: cleanHost,
+          score: 0,
           guesses: [], // { word, evaluation }
           keyStates: {},
           status: "playing",
@@ -100,6 +105,7 @@ export class RoomManager {
     room.players.push({
       id: playerId,
       name: cleanName,
+      score: 0,
       guesses: [],
       keyStates: {},
       status: "playing",
@@ -155,8 +161,11 @@ export class RoomManager {
 
       if (won) {
         room.coopStatus = "won";
+        for (const p of room.players) p.score += 1;
+        this.recordRoundResult(room, [player.name], room.coopGuesses.length);
       } else if (room.coopGuesses.length >= room.maxAttempts) {
         room.coopStatus = "lost";
+        this.recordRoundResult(room, [], room.maxAttempts);
       } else {
         room.turnIndex = (room.turnIndex + 1) % room.players.length;
       }
@@ -169,9 +178,20 @@ export class RoomManager {
       if (won) {
         player.status = "won";
         player.finishedAt = Date.now();
+        // El primer jugador en acertar suma punto y registra la ronda (si todos terminan sin ganar, registra vacío)
+        const existing = room.roundHistory.find((r) => r.round === room.round);
+        if (!existing) {
+          player.score += 1;
+          this.recordRoundResult(room, [player.name], player.guesses.length);
+        }
       } else if (player.guesses.length >= room.maxAttempts) {
         player.status = "lost";
         player.finishedAt = Date.now();
+        const allFinished = room.players.every((p) => p.status !== "playing");
+        const existing = room.roundHistory.find((r) => r.round === room.round);
+        if (allFinished && !existing) {
+          this.recordRoundResult(room, [], room.maxAttempts);
+        }
       }
     }
 
@@ -180,7 +200,16 @@ export class RoomManager {
     return this.serializeFor(room, playerId);
   }
 
-  rematch(codeRaw, playerId) {
+  recordRoundResult(room, winnerNames, attempts) {
+    room.roundHistory.push({
+      round: room.round,
+      word: room.solution,
+      winnerNames,
+      attempts,
+    });
+  }
+
+  rematch(codeRaw, playerId, { newSeries = false } = {}) {
     const code = String(codeRaw || "").trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) throw new Error("Sala no encontrada.");
@@ -188,8 +217,19 @@ export class RoomManager {
       throw new Error("Jugador no pertenece a la sala.");
     }
 
+    const seriesDone = room.round >= room.maxRounds;
+    if (seriesDone && !newSeries) {
+      throw new Error(`La partida alcanzó el límite de ${room.maxRounds} palabras.`);
+    }
+
     room.solution = getRandomWord(room.length, room.solution);
-    room.round += 1;
+    if (seriesDone && newSeries) {
+      room.round = 1;
+      room.roundHistory = [];
+      for (const p of room.players) p.score = 0;
+    } else {
+      room.round += 1;
+    }
     room.turnIndex = 0;
     room.coopGuesses = [];
     room.coopKeyStates = {};
@@ -213,6 +253,9 @@ export class RoomManager {
       room.mode === "coop"
         ? room.coopStatus !== "playing"
         : (viewer && viewer.status !== "playing") || allVersusFinished;
+    const roundClosed =
+      room.mode === "coop" ? room.coopStatus !== "playing" : room.roundHistory.some((r) => r.round === room.round);
+    const seriesFinished = roundClosed && room.round >= room.maxRounds;
 
     const currentTurnPlayer =
       room.mode === "coop" && room.players.length > 0
@@ -224,7 +267,10 @@ export class RoomManager {
       mode: room.mode,
       length: room.length,
       maxAttempts: room.maxAttempts,
+      maxRounds: room.maxRounds,
       round: room.round,
+      seriesFinished,
+      roundHistory: room.roundHistory,
       solution: revealSolution ? room.solution : null,
       coopGuesses: room.mode === "coop" ? room.coopGuesses : [],
       coopKeyStates: room.mode === "coop" ? room.coopKeyStates : {},
@@ -234,6 +280,7 @@ export class RoomManager {
       players: room.players.map((p) => ({
         id: p.id,
         name: p.name,
+        score: p.score,
         attempts: room.mode === "coop" ? room.coopGuesses.length : p.guesses.length,
         status: room.mode === "coop" ? room.coopStatus : p.status,
         finishedAt: p.finishedAt,

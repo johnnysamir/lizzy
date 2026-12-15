@@ -121,7 +121,14 @@ async function fetchEnglishTranslation(lowerWord) {
   const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(lowerWord)}&langpair=es|en`;
   const data = await fetchJsonWithTimeout(url);
   const translated = data?.responseData?.translatedText;
-  if (!translated || translated.toLowerCase() === lowerWord) return "";
+  if (
+    !translated ||
+    data?.quotaFinished ||
+    /MYMEMORY WARNING/i.test(translated) ||
+    translated.toLowerCase() === lowerWord
+  ) {
+    return "";
+  }
   return translated;
 }
 
