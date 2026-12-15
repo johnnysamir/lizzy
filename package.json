@@ -1,6 +1,6 @@
 {
   "name": "lizzy-word-game",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Lizzy — Juego de palabras en español (4 a 8 letras) por jvargas.com.ar",
   "main": "server.js",
   "type": "module",
