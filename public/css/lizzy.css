@@ -363,6 +363,10 @@ body {
   align-items: center;
 }
 
+.hint-circle-btn[hidden] {
+  display: none;
+}
+
 .hint-circle-btn {
   width: 30px;
   height: 30px;

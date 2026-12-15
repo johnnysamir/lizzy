@@ -958,7 +958,7 @@ document.getElementById("btn-help").addEventListener("click", () => {
 // Pista progresiva en 3 niveles:
 // 1er clic = definición/traducción, 2do clic = sinónimos/letras clave, 3er+ clic = revela 1 letra
 els.btnHint.addEventListener("click", async () => {
-  if (state.status !== "playing") return;
+  if (state.status !== "playing" || !state.solution) return;
 
   if (state.hintLevel === 0) {
     state.hintLevel = 1;
