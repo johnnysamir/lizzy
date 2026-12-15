@@ -23,7 +23,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">LIZZY</h1>
-            <span class="brand-version mono">v1.1.0</span>
+            <span class="brand-version mono">v2.0.0</span>
           </div>
           <span class="brand-sub">Laboratorio Léxico</span>
         </div>
@@ -34,7 +34,9 @@
         <div class="pill-group" role="tablist" aria-label="Seleccionar modo">
           <button type="button" class="pill-btn is-active" data-mode="daily">Diario</button>
           <button type="button" class="pill-btn" data-mode="unlimited">Ilimitado</button>
+          <button type="button" class="pill-btn" data-mode="timed">90s</button>
           <button type="button" class="pill-btn" data-mode="challenge">Reto</button>
+          <button type="button" class="pill-btn" data-mode="room">Sala</button>
         </div>
       </section>
 
@@ -79,6 +81,9 @@
         <button type="button" class="action-btn" id="btn-create-challenge" title="Crear reto para amigos">
           <span>✦ Crear reto</span>
         </button>
+        <button type="button" class="action-btn action-btn-wide" id="btn-open-room" title="Jugar en sala multijugador">
+          <span>⚔ Sala multijugador</span>
+        </button>
       </div>
 
       <div class="dock-footer">
@@ -95,6 +100,24 @@
         <span class="banner-tag">RETO PRIVADO</span>
         <span id="challenge-banner-text"></span>
       </div>
+
+      <div class="timer-pill mono" id="timer-pill" hidden>⏱ 01:30</div>
+
+      <section class="room-panel" id="room-panel" hidden aria-label="Sala multijugador">
+        <div class="room-head">
+          <div>
+            <span class="banner-tag" id="room-mode-tag">COMPETITIVO</span>
+            <strong class="mono" id="room-code-label">SALA -----</strong>
+          </div>
+          <div class="room-head-actions">
+            <button type="button" class="mini-action-btn" id="btn-room-copy">Copiar enlace</button>
+            <button type="button" class="mini-action-btn wa-btn" id="btn-room-wa">WhatsApp</button>
+            <button type="button" class="mini-action-btn" id="btn-room-rematch" hidden>Revancha</button>
+          </div>
+        </div>
+        <div class="room-turn" id="room-turn" hidden></div>
+        <div class="room-players" id="room-players"></div>
+      </section>
 
       <div class="toast-slot" aria-live="polite">
         <div class="toast" id="toast" hidden></div>
@@ -180,10 +203,13 @@
                 <span class="wi-label">Antónimos:</span>
                 <span class="wi-text" id="wi-ants">—</span>
               </div>
+              <div class="wi-source">Fuente: Wikcionario (CC BY-SA) / RAE</div>
             </div>
           </div>
+          <div class="daily-countdown mono" id="daily-countdown" hidden></div>
           <div class="endgame-actions">
             <button type="button" class="primary-btn" id="btn-share-result">Copiar resultado</button>
+            <button type="button" class="secondary-btn wa-btn" id="btn-share-whatsapp">WhatsApp</button>
             <button type="button" class="secondary-btn" id="btn-play-again">Jugar otra</button>
           </div>
         </div>
@@ -193,6 +219,11 @@
           <div class="stat-box"><span class="stat-num" id="st-won">0</span><span class="stat-lbl">Victorias</span></div>
           <div class="stat-box"><span class="stat-num" id="st-streak">0</span><span class="stat-lbl">Racha</span></div>
           <div class="stat-box"><span class="stat-num" id="st-best">0</span><span class="stat-lbl">Mejor racha</span></div>
+        </div>
+
+        <div class="dist-section">
+          <div class="dock-label">DISTRIBUCIÓN DE INTENTOS</div>
+          <div class="dist-bars" id="guess-dist"></div>
         </div>
       </div>
     </div>
@@ -237,6 +268,20 @@
       <div class="modal-body settings-list">
         <label class="toggle-row">
           <div>
+            <strong>Modo Experto (Difícil)</strong>
+            <small>Exige reutilizar las letras turquesas y naranjas ya descubiertas.</small>
+          </div>
+          <input type="checkbox" id="opt-hard-mode" />
+        </label>
+        <label class="toggle-row">
+          <div>
+            <strong>Efectos de sonido</strong>
+            <small>Sonidos suaves al escribir, errar o ganar la partida.</small>
+          </div>
+          <input type="checkbox" id="opt-sound" />
+        </label>
+        <label class="toggle-row">
+          <div>
             <strong>Aceptar cualquier combinación</strong>
             <small>Permite enviar palabras que no estén en el diccionario.</small>
           </div>
@@ -256,6 +301,52 @@
           </div>
           <input type="checkbox" id="opt-light-theme" />
         </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Sala Multijugador -->
+  <div class="modal-backdrop" id="modal-room" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="room-modal-title">
+      <div class="modal-head">
+        <h2 id="room-modal-title">Sala Multijugador</h2>
+        <button type="button" class="modal-close" data-close="modal-room" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body form-stack">
+        <label class="field">
+          <span>Tu nombre</span>
+          <input type="text" id="rm-name" maxlength="20" placeholder="Ej: Johnny" />
+        </label>
+
+        <div class="room-divider">Crear sala nueva</div>
+        <form class="form-stack" id="room-create-form">
+          <div class="room-create-grid">
+            <label class="field">
+              <span>Modalidad</span>
+              <select id="rm-mode">
+                <option value="versus">Competitivo (cada uno su tablero)</option>
+                <option value="coop">Cooperativo (turnos compartidos)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Letras</span>
+              <select id="rm-len">
+                <option value="4">4 letras</option>
+                <option value="5" selected>5 letras</option>
+                <option value="6">6 letras</option>
+                <option value="7">7 letras</option>
+                <option value="8">8 letras</option>
+              </select>
+            </label>
+          </div>
+          <button type="submit" class="primary-btn">Crear sala</button>
+        </form>
+
+        <div class="room-divider">O unirse con código</div>
+        <form class="room-join-row" id="room-join-form">
+          <input type="text" id="rm-code" maxlength="8" placeholder="Código (ej: A7K9P)" class="mono" />
+          <button type="submit" class="secondary-btn">Unirse</button>
+        </form>
       </div>
     </div>
   </div>

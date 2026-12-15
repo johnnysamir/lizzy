@@ -158,3 +158,34 @@ export function decodeChallenge(token) {
     return null;
   }
 }
+
+/**
+ * Valida reglas de Modo Experto:
+ * - Las letras ya acertadas ("correct") deben permanecer en esa posición.
+ * - Las letras ya encontradas ("present") deben aparecer en el nuevo intento.
+ */
+export function validateHardMode(guessRaw, previousGuesses) {
+  const guess = normalizeSpanishWord(guessRaw);
+  for (const prev of previousGuesses) {
+    const prevWord = normalizeSpanishWord(prev.word);
+    for (let i = 0; i < prev.evaluation.length; i++) {
+      if (prev.evaluation[i] === "correct" && guess[i] !== prevWord[i]) {
+        return `Modo Experto: la posición ${i + 1} debe ser "${prevWord[i]}"`;
+      }
+    }
+    for (let i = 0; i < prev.evaluation.length; i++) {
+      if (prev.evaluation[i] === "present" && !guess.includes(prevWord[i])) {
+        return `Modo Experto: debes incluir la letra "${prevWord[i]}"`;
+      }
+    }
+  }
+  return null;
+}
+
+export function formatCountdown(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}

@@ -3,15 +3,18 @@ import assert from "node:assert/strict";
 
 import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-es.js";
 import { buildWordHint, parseRaeMeanings, parseWiktionaryExtract } from "../public/js/word-info.js";
+import { RoomManager } from "../rooms.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
   encodeChallenge,
   evaluateGuess,
+  formatCountdown,
   getDailyWord,
   isValidDictionaryWord,
   maxAttemptsForLength,
   mergeKeyStates,
+  validateHardMode,
 } from "../public/js/game-core.js";
 
 test("diccionarios tienen palabras válidas para longitudes 4..8", () => {
@@ -157,4 +160,56 @@ test("parseRaeMeanings extrae hasta 2 definiciones limpias desde la respuesta de
     "2. m. Expresión cortés al encontrarse.",
   ]);
   assert.deepEqual(parseRaeMeanings(null), []);
+});
+
+test("validateHardMode exige mantener letras correctas y presentes", () => {
+  const prev = [
+    { word: "CARRO", evaluation: ["correct", "present", "absent", "absent", "absent"] },
+  ];
+  assert.match(validateHardMode("MESAS", prev), /posición 1 debe ser "C"/);
+  assert.match(validateHardMode("CONOS", prev), /incluir la letra "A"/);
+  assert.equal(validateHardMode("CASAS", prev), null);
+});
+
+test("formatCountdown formatea milisegundos en HH:MM:SS", () => {
+  assert.equal(formatCountdown(3661000), "01:01:01");
+  assert.equal(formatCountdown(0), "00:00:00");
+});
+
+test("RoomManager soporta modo competitivo (versus) y cooperativo (coop) con revancha", () => {
+  const rm = new RoomManager();
+  // Modo competitivo
+  const { room: r1, playerId: p1 } = rm.createRoom({ mode: "versus", length: 5, hostName: "Ana" });
+  const { playerId: p2 } = rm.joinRoom(r1.code, "Luis");
+  assert.equal(r1.solution, null);
+
+  const internal = rm.rooms.get(r1.code);
+  internal.solution = "CAMPO";
+
+  const after1 = rm.submitGuess({ code: r1.code, playerId: p1, word: "CASAS" });
+  assert.equal(after1.selfGuesses.length, 1);
+  assert.equal(after1.players.find((p) => p.id === p2).attempts, 0);
+
+  const won1 = rm.submitGuess({ code: r1.code, playerId: p1, word: "CAMPO" });
+  assert.equal(won1.selfStatus, "won");
+  assert.equal(won1.solution, "CAMPO");
+
+  // Modo cooperativo por turnos
+  const { room: rc, playerId: c1 } = rm.createRoom({ mode: "coop", length: 5, hostName: "Sol" });
+  const { playerId: c2 } = rm.joinRoom(rc.code, "Mar");
+  rm.rooms.get(rc.code).solution = "MONTE";
+
+  assert.throws(() => rm.submitGuess({ code: rc.code, playerId: c2, word: "CASAS" }), /turno de Sol/);
+  const coopAfter1 = rm.submitGuess({ code: rc.code, playerId: c1, word: "CASAS" });
+  assert.equal(coopAfter1.coopGuesses.length, 1);
+  assert.equal(coopAfter1.currentTurnPlayerId, c2);
+
+  const coopWon = rm.submitGuess({ code: rc.code, playerId: c2, word: "MONTE" });
+  assert.equal(coopWon.coopStatus, "won");
+  assert.equal(coopWon.solution, "MONTE");
+
+  const rematch = rm.rematch(rc.code, c1);
+  assert.equal(rematch.round, 2);
+  assert.equal(rematch.coopGuesses.length, 0);
+  assert.equal(rematch.coopStatus, "playing");
 });

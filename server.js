@@ -2,11 +2,15 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { RoomManager } from "./rooms.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "127.0.0.1";
+const MAX_JSON_BYTES = 8 * 1024;
+
+const roomManager = new RoomManager();
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -28,28 +32,64 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
 };
 
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
+  });
+  res.end(JSON.stringify(data));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_JSON_BYTES) {
+        reject(new Error("Cuerpo demasiado grande."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error("JSON inválido."));
+      }
+    });
+    req.on("error", () => reject(new Error("Error de lectura.")));
+  });
+}
+
 const server = http.createServer(async (req, res) => {
-  if (req.method !== "GET" && req.method !== "HEAD") {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "POST") {
     res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
     res.end("Method Not Allowed");
     return;
   }
 
+  let parsedUrl;
   let reqPath = "/";
   try {
-    const parsed = new URL(req.url || "/", `http://${HOST}:${PORT}`);
-    reqPath = decodeURIComponent(parsed.pathname);
+    parsedUrl = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    reqPath = decodeURIComponent(parsedUrl.pathname);
   } catch {
     res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS });
     res.end("Bad Request");
     return;
   }
 
+  // API RAE proxy
   const raeMatch = reqPath.match(/^\/api\/rae\/([a-zA-ZñÑáéíóúüÁÉÍÓÚÜ]{2,24})$/);
   if (raeMatch && req.method === "GET") {
     try {
       const upstream = await fetch(`https://rae-api.com/api/words/${encodeURIComponent(raeMatch[1])}`, {
-        headers: { "User-Agent": "LizzyWordGame/1.0" },
+        headers: { "User-Agent": "LizzyWordGame/2.0" },
         signal: AbortSignal.timeout(5000),
       });
       const body = await upstream.text();
@@ -60,12 +100,86 @@ const server = http.createServer(async (req, res) => {
       });
       res.end(body);
     } catch {
-      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8", ...SECURITY_HEADERS });
-      res.end(JSON.stringify({ ok: false, error: "RAE_UNAVAILABLE" }));
+      sendJson(res, 502, { ok: false, error: "RAE_UNAVAILABLE" });
     }
     return;
   }
 
+  // API Multijugador (Salas)
+  if (reqPath === "/api/rooms" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const created = roomManager.createRoom({
+        mode: body.mode,
+        length: body.length,
+        hostName: body.hostName,
+      });
+      sendJson(res, 201, created);
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  const sseMatch = reqPath.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})\/events$/);
+  if (sseMatch && req.method === "GET") {
+    const playerId = parsedUrl.searchParams.get("playerId") || "";
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+      ...SECURITY_HEADERS,
+    });
+    const ok = roomManager.addListener(sseMatch[1], res, playerId);
+    if (!ok) {
+      res.write(`event: room_error\ndata: ${JSON.stringify({ error: "Sala no encontrada" })}\n\n`);
+      res.end();
+      return;
+    }
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(": keepalive\n\n");
+    }, 25000);
+    res.on("close", () => clearInterval(heartbeat));
+    return;
+  }
+
+  const roomActionMatch = reqPath.match(/^\/api\/rooms\/([A-Za-z0-9]{4,8})\/(join|guess|rematch)$/);
+  if (roomActionMatch && req.method === "POST") {
+    const [, code, action] = roomActionMatch;
+    try {
+      const body = await readJsonBody(req);
+      if (action === "join") {
+        const joined = roomManager.joinRoom(code, body.playerName);
+        if (!joined) {
+          sendJson(res, 404, { error: "Sala no encontrada." });
+          return;
+        }
+        sendJson(res, 200, joined);
+        return;
+      }
+      if (action === "guess") {
+        const room = roomManager.submitGuess({
+          code,
+          playerId: body.playerId,
+          word: body.word,
+          allowAny: Boolean(body.allowAny),
+        });
+        sendJson(res, 200, { room });
+        return;
+      }
+      if (action === "rematch") {
+        const room = roomManager.rematch(code, body.playerId);
+        sendJson(res, 200, { room });
+        return;
+      }
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  // Archivos estáticos
   if (reqPath === "/") reqPath = "/index.html";
 
   const resolved = path.resolve(PUBLIC_DIR, `.${reqPath}`);
@@ -87,7 +201,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, {
       "Content-Type": contentType,
       "Content-Length": stats.size,
-      "Cache-Control": ext === ".png" ? "public, max-age=86400" : "no-cache",
+      "Cache-Control": ext === ".png" || ext === ".mp4" ? "public, max-age=86400" : "no-cache",
       ...SECURITY_HEADERS,
     });
 
@@ -106,5 +220,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Lizzy disponible en http://${HOST}:${PORT}`);
+  console.log(`Lizzy v2.0.0 disponible en http://${HOST}:${PORT}`);
 });

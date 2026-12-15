@@ -1,22 +1,26 @@
 import { normalizeSpanishWord } from "./words-es.js";
 import { buildWordHint, fetchWordInsights, verifyWordInRae } from "./word-info.js";
+import { launchConfetti, playSound } from "./effects.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
   encodeChallenge,
   evaluateGuess,
+  formatCountdown,
   getDailyWord,
   getLocalDateKey,
   getRandomWord,
   isValidDictionaryWord,
   maxAttemptsForLength,
   mergeKeyStates,
+  validateHardMode,
 } from "./game-core.js";
 
 const STORAGE_KEYS = {
   STATS: "lizzy_stats_v1",
   DAILY: "lizzy_daily_v1",
   SETTINGS: "lizzy_settings_v1",
+  PLAYER_NAME: "lizzy_player_name_v1",
 };
 
 const KEYBOARD_ROWS = [
@@ -28,6 +32,8 @@ const KEYBOARD_ROWS = [
 const DEFAULT_SETTINGS = {
   allowAnyWord: false,
   highContrast: false,
+  hardMode: false,
+  soundEnabled: true,
   theme: "dark",
 };
 
@@ -36,14 +42,21 @@ const DEFAULT_STATS = {
   won: 0,
   streak: 0,
   bestStreak: 0,
+  dist: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 },
 };
 
 function safeReadJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : { ...fallback };
+    if (!raw) return structuredClone(fallback);
+    const parsed = JSON.parse(raw);
+    return {
+      ...structuredClone(fallback),
+      ...parsed,
+      ...(fallback.dist ? { dist: { ...fallback.dist, ...(parsed.dist || {}) } } : {}),
+    };
   } catch {
-    return { ...fallback };
+    return structuredClone(fallback);
   }
 }
 
@@ -56,17 +69,25 @@ function safeWriteJson(key, value) {
 }
 
 const state = {
-  mode: "daily", // "daily" | "unlimited" | "challenge"
+  mode: "daily", // "daily" | "unlimited" | "timed" | "challenge" | "room"
   length: 5,
   solution: "",
   maxAttempts: 6,
-  guesses: [], // array of { word, evaluation }
+  guesses: [],
   currentChars: [],
   cursorCol: 0,
   keyStates: {},
   status: "playing", // "playing" | "won" | "lost"
   isCheckingWord: false,
-  challengeMeta: null, // { word, hint, author }
+  hintLevel: 0, // 0 = oculto, 1 = texto, 2 = letra revelada
+  hintsUsed: 0,
+  challengeMeta: null,
+  room: null, // estado serializado desde el servidor
+  roomPlayerId: null,
+  roomSource: null, // EventSource
+  timedSecondsLeft: 90,
+  timedInterval: null,
+  dailyCountdownInterval: null,
   settings: safeReadJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
   stats: safeReadJson(STORAGE_KEYS.STATS, DEFAULT_STATS),
 };
@@ -77,8 +98,15 @@ const els = {
   btnHint: document.getElementById("btn-hint"),
   hintBox: document.getElementById("hint-box"),
   toast: document.getElementById("toast"),
+  timerPill: document.getElementById("timer-pill"),
   challengeBanner: document.getElementById("challenge-banner"),
   challengeBannerText: document.getElementById("challenge-banner-text"),
+  roomPanel: document.getElementById("room-panel"),
+  roomModeTag: document.getElementById("room-mode-tag"),
+  roomCodeLabel: document.getElementById("room-code-label"),
+  roomTurn: document.getElementById("room-turn"),
+  roomPlayers: document.getElementById("room-players"),
+  btnRoomRematch: document.getElementById("btn-room-rematch"),
   hudModeLabel: document.getElementById("hud-mode-label"),
   hudAttempts: document.getElementById("hud-attempts"),
   hudStreak: document.getElementById("hud-streak"),
@@ -86,6 +114,8 @@ const els = {
   endgameSummary: document.getElementById("endgame-summary"),
   endgameStatus: document.getElementById("endgame-status"),
   endgameWord: document.getElementById("endgame-word"),
+  dailyCountdown: document.getElementById("daily-countdown"),
+  guessDist: document.getElementById("guess-dist"),
   wiLoading: document.getElementById("wi-loading"),
   wiContent: document.getElementById("wi-content"),
   wiEnglish: document.getElementById("wi-english"),
@@ -96,6 +126,8 @@ const els = {
   stWon: document.getElementById("st-won"),
   stStreak: document.getElementById("st-streak"),
   stBest: document.getElementById("st-best"),
+  optHardMode: document.getElementById("opt-hard-mode"),
+  optSound: document.getElementById("opt-sound"),
   optAllowAny: document.getElementById("opt-allow-any"),
   optHighContrast: document.getElementById("opt-high-contrast"),
   optLightTheme: document.getElementById("opt-light-theme"),
@@ -105,6 +137,10 @@ const els = {
   chAuthor: document.getElementById("ch-author"),
   chOutput: document.getElementById("challenge-output"),
   chLink: document.getElementById("ch-link"),
+  rmName: document.getElementById("rm-name"),
+  rmMode: document.getElementById("rm-mode"),
+  rmLen: document.getElementById("rm-len"),
+  rmCode: document.getElementById("rm-code"),
 };
 
 let toastTimer = null;
@@ -120,9 +156,55 @@ function showToast(msg, duration = 2200) {
 function applySettingsToDom() {
   document.documentElement.setAttribute("data-theme", state.settings.theme);
   document.documentElement.setAttribute("data-contrast", state.settings.highContrast ? "high" : "normal");
+  els.optHardMode.checked = Boolean(state.settings.hardMode);
+  els.optSound.checked = Boolean(state.settings.soundEnabled);
   els.optAllowAny.checked = Boolean(state.settings.allowAnyWord);
   els.optHighContrast.checked = Boolean(state.settings.highContrast);
   els.optLightTheme.checked = state.settings.theme === "light";
+}
+
+function stopTimedCountdown() {
+  if (state.timedInterval) {
+    clearInterval(state.timedInterval);
+    state.timedInterval = null;
+  }
+  els.timerPill.hidden = true;
+  els.timerPill.classList.remove("is-urgent");
+}
+
+function startTimedCountdown() {
+  stopTimedCountdown();
+  state.timedSecondsLeft = 90;
+  els.timerPill.hidden = false;
+  const renderTimer = () => {
+    els.timerPill.textContent = `⏱ ${formatCountdown(state.timedSecondsLeft * 1000).slice(3)}`;
+    els.timerPill.classList.toggle("is-urgent", state.timedSecondsLeft <= 15);
+  };
+  renderTimer();
+
+  state.timedInterval = setInterval(() => {
+    if (state.status !== "playing" || state.mode !== "timed") {
+      stopTimedCountdown();
+      return;
+    }
+    state.timedSecondsLeft -= 1;
+    renderTimer();
+    if (state.timedSecondsLeft <= 0) {
+      stopTimedCountdown();
+      state.status = "lost";
+      recordResult(false);
+      playSound("error", state.settings.soundEnabled);
+      renderAll();
+      openStatsModal(true);
+    }
+  }, 1000);
+}
+
+function disconnectRoomStream() {
+  if (state.roomSource) {
+    state.roomSource.close();
+    state.roomSource = null;
+  }
 }
 
 function saveDailyProgress() {
@@ -137,6 +219,13 @@ function saveDailyProgress() {
 }
 
 function startRound({ mode = state.mode, length = state.length, challenge = null, forceNew = false } = {}) {
+  if (mode !== "room") {
+    disconnectRoomStream();
+    state.room = null;
+    els.roomPanel.hidden = true;
+  }
+  stopTimedCountdown();
+
   state.mode = mode;
   state.length = SUPPORTED_LENGTHS.includes(length) ? length : 5;
   state.maxAttempts = maxAttemptsForLength(state.length);
@@ -145,10 +234,13 @@ function startRound({ mode = state.mode, length = state.length, challenge = null
   state.cursorCol = 0;
   state.keyStates = {};
   state.status = "playing";
+  state.hintLevel = 0;
+  state.hintsUsed = 0;
   state.challengeMeta = challenge;
   els.hintBox.hidden = true;
   els.hintBox.textContent = "";
   els.btnHint.classList.remove("is-active");
+  els.btnHint.hidden = mode === "room";
 
   if (mode === "challenge" && challenge) {
     state.solution = challenge.word;
@@ -178,12 +270,84 @@ function startRound({ mode = state.mode, length = state.length, challenge = null
           }
         }
       }
-    } else {
+    } else if (mode === "timed") {
+      state.solution = getRandomWord(state.length, state.solution);
+      startTimedCountdown();
+    } else if (mode !== "room") {
       state.solution = getRandomWord(state.length, state.solution);
     }
   }
 
   renderAll();
+}
+
+function applyRoomSnapshot(room) {
+  const prevStatus = state.status;
+  const prevRound = state.room?.round;
+  state.room = room;
+  state.mode = "room";
+  state.length = room.length;
+  state.maxAttempts = room.maxAttempts;
+  state.guesses = room.selfGuesses || [];
+  state.keyStates = room.selfKeyStates || {};
+  state.status = room.selfStatus || "playing";
+  state.solution = room.solution || "";
+  els.btnHint.hidden = true;
+  els.challengeBanner.hidden = true;
+  stopTimedCountdown();
+
+  if (prevRound !== undefined && prevRound !== room.round) {
+    state.currentChars = new Array(state.length).fill("");
+    state.cursorCol = 0;
+    document.getElementById("modal-stats").hidden = true;
+    showToast(`Ronda ${room.round} iniciada`);
+  }
+
+  renderRoomPanel();
+  renderAll();
+
+  if (prevStatus === "playing" && state.status !== "playing") {
+    if (state.status === "won") {
+      launchConfetti();
+      playSound("win", state.settings.soundEnabled);
+    } else {
+      playSound("error", state.settings.soundEnabled);
+    }
+    setTimeout(() => openStatsModal(true), 450);
+  }
+}
+
+function renderRoomPanel() {
+  const room = state.room;
+  if (!room || state.mode !== "room") {
+    els.roomPanel.hidden = true;
+    return;
+  }
+  els.roomPanel.hidden = false;
+  els.roomModeTag.textContent = room.mode === "coop" ? "COOPERATIVO" : "COMPETITIVO";
+  els.roomCodeLabel.textContent = `SALA ${room.code} · R${room.round}`;
+
+  if (room.mode === "coop" && room.coopStatus === "playing") {
+    const isMyTurn = room.currentTurnPlayerId === state.roomPlayerId;
+    els.roomTurn.hidden = false;
+    els.roomTurn.textContent = isMyTurn
+      ? "¡Es TU turno de escribir una palabra!"
+      : `Turno de ${room.currentTurnPlayerName || "..."}`;
+  } else {
+    els.roomTurn.hidden = true;
+  }
+
+  els.btnRoomRematch.hidden = state.status === "playing";
+  els.roomPlayers.innerHTML = "";
+  for (const p of room.players) {
+    const chip = document.createElement("span");
+    chip.className = "room-player-chip";
+    if (p.isSelf) chip.classList.add("is-self");
+    if (p.status === "won") chip.classList.add("is-won");
+    const badge = p.status === "won" ? "✓" : p.status === "lost" ? "✕" : "•";
+    chip.textContent = `${p.name} ${p.attempts}/${room.maxAttempts} ${badge}`;
+    els.roomPlayers.appendChild(chip);
+  }
 }
 
 function computeTileSize() {
@@ -284,7 +448,13 @@ function updateIntroButtonState() {
 }
 
 function renderHud() {
-  const modeNames = { daily: "Diario", unlimited: "Ilimitado", challenge: "Reto" };
+  const modeNames = {
+    daily: "Diario",
+    unlimited: "Ilimitado",
+    timed: "90s",
+    challenge: "Reto",
+    room: "Sala",
+  };
   els.hudModeLabel.textContent = `${modeNames[state.mode]} · ${state.length}L`;
   els.hudAttempts.textContent = `${state.guesses.length} / ${state.maxAttempts}`;
   els.hudStreak.textContent = String(state.stats.streak);
@@ -303,6 +473,7 @@ function renderAll() {
   renderBoard();
   renderKeyboard();
   renderHud();
+  renderRoomPanel();
 }
 
 function shakeActiveRow() {
@@ -314,7 +485,7 @@ function shakeActiveRow() {
   row.classList.add("is-shake");
 }
 
-function recordResult(won) {
+function recordResult(won, attemptsCount = 0) {
   state.stats.played += 1;
   if (won) {
     state.stats.won += 1;
@@ -322,13 +493,62 @@ function recordResult(won) {
     if (state.stats.streak > state.stats.bestStreak) {
       state.stats.bestStreak = state.stats.streak;
     }
+    if (attemptsCount >= 1 && attemptsCount <= 7) {
+      state.stats.dist[attemptsCount] = (state.stats.dist[attemptsCount] || 0) + 1;
+    }
   } else {
     state.stats.streak = 0;
   }
   safeWriteJson(STORAGE_KEYS.STATS, state.stats);
 }
 
+function renderGuessDistribution() {
+  els.guessDist.innerHTML = "";
+  const counts = [1, 2, 3, 4, 5, 6, 7].map((n) => state.stats.dist?.[n] || 0);
+  const maxCount = Math.max(1, ...counts);
+  const currentWinRow = state.status === "won" ? state.guesses.length : -1;
+
+  for (let n = 1; n <= 7; n++) {
+    const row = document.createElement("div");
+    row.className = "dist-row";
+    const lbl = document.createElement("span");
+    lbl.className = "mono";
+    lbl.textContent = String(n);
+
+    const track = document.createElement("div");
+    track.className = "dist-track";
+    const fill = document.createElement("div");
+    fill.className = "dist-fill";
+    if (n === currentWinRow) fill.classList.add("is-current");
+    const count = state.stats.dist?.[n] || 0;
+    fill.style.width = `${Math.max(8, Math.round((count / maxCount) * 100))}%`;
+    fill.textContent = String(count);
+
+    track.appendChild(fill);
+    row.appendChild(lbl);
+    row.appendChild(track);
+    els.guessDist.appendChild(row);
+  }
+}
+
+function startDailyCountdown() {
+  if (state.dailyCountdownInterval) clearInterval(state.dailyCountdownInterval);
+  if (state.mode !== "daily") {
+    els.dailyCountdown.hidden = true;
+    return;
+  }
+  els.dailyCountdown.hidden = false;
+  const tick = () => {
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    els.dailyCountdown.textContent = `Próxima palabra diaria en ${formatCountdown(tomorrow - now)}`;
+  };
+  tick();
+  state.dailyCountdownInterval = setInterval(tick, 1000);
+}
+
 async function loadEndgameInsights(word) {
+  if (!word) return;
   els.wiLoading.hidden = false;
   els.wiContent.hidden = true;
   const info = await fetchWordInsights(word);
@@ -350,7 +570,7 @@ async function loadEndgameInsights(word) {
 
   els.wiEnglish.textContent = info.english || "Sin traducción";
   els.wiDefs.innerHTML = "";
-  const defs = info.definitions.length > 0 ? info.definitions : ["Sin definición registrada en Wikcionario."];
+  const defs = info.definitions.length > 0 ? info.definitions : ["Sin definición registrada."];
   for (const d of defs) {
     const li = document.createElement("li");
     li.textContent = d;
@@ -365,6 +585,8 @@ function openStatsModal(showEndgame = false) {
   els.stWon.textContent = String(state.stats.won);
   els.stStreak.textContent = String(state.stats.streak);
   els.stBest.textContent = String(state.stats.bestStreak);
+  renderGuessDistribution();
+  startDailyCountdown();
 
   if (showEndgame && state.status !== "playing") {
     els.endgameSummary.hidden = false;
@@ -372,7 +594,7 @@ function openStatsModal(showEndgame = false) {
       state.status === "won"
         ? `¡Acertaste en ${state.guesses.length} de ${state.maxAttempts} intentos!`
         : "Se agotaron los intentos";
-    els.endgameWord.textContent = state.solution;
+    els.endgameWord.textContent = state.solution || "—";
     loadEndgameInsights(state.solution);
   } else {
     els.endgameSummary.hidden = true;
@@ -385,8 +607,19 @@ async function submitGuess() {
   const word = state.currentChars.join("");
   if (word.length !== state.length || state.currentChars.includes("")) {
     shakeActiveRow();
+    playSound("error", state.settings.soundEnabled);
     showToast(`Completa las ${state.length} letras`);
     return;
+  }
+
+  if (state.settings.hardMode && state.guesses.length > 0) {
+    const hardErr = validateHardMode(word, state.guesses);
+    if (hardErr) {
+      shakeActiveRow();
+      playSound("error", state.settings.soundEnabled);
+      showToast(hardErr);
+      return;
+    }
   }
 
   const mustValidateDict = !state.settings.allowAnyWord && state.mode !== "challenge";
@@ -397,12 +630,43 @@ async function submitGuess() {
       const existsInRae = await verifyWordInRae(word);
       if (!existsInRae) {
         shakeActiveRow();
+        playSound("error", state.settings.soundEnabled);
         showToast("Palabra no encontrada en diccionario ni en la RAE");
         return;
       }
     } finally {
       state.isCheckingWord = false;
     }
+  }
+
+  if (state.mode === "room" && state.room) {
+    state.isCheckingWord = true;
+    try {
+      const res = await fetch(`api/rooms/${encodeURIComponent(state.room.code)}/guess`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: state.roomPlayerId,
+          word,
+          allowAny: state.settings.allowAnyWord || isValidDictionaryWord(word, state.length),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        shakeActiveRow();
+        playSound("error", state.settings.soundEnabled);
+        showToast(data.error || "No se pudo enviar el intento");
+        return;
+      }
+      state.currentChars = new Array(state.length).fill("");
+      state.cursorCol = 0;
+      applyRoomSnapshot(data.room);
+    } catch {
+      showToast("Error de conexión con la sala");
+    } finally {
+      state.isCheckingWord = false;
+    }
+    return;
   }
 
   const evaluation = evaluateGuess(word, state.solution);
@@ -414,18 +678,23 @@ async function submitGuess() {
   const won = evaluation.every((s) => s === "correct");
   if (won) {
     state.status = "won";
-    recordResult(true);
+    stopTimedCountdown();
+    recordResult(true, state.guesses.length);
     saveDailyProgress();
     renderAll();
+    launchConfetti();
+    playSound("win", state.settings.soundEnabled);
     setTimeout(() => openStatsModal(true), 480);
     return;
   }
 
   if (state.guesses.length >= state.maxAttempts) {
     state.status = "lost";
+    stopTimedCountdown();
     recordResult(false);
     saveDailyProgress();
     renderAll();
+    playSound("error", state.settings.soundEnabled);
     setTimeout(() => openStatsModal(true), 480);
     return;
   }
@@ -437,6 +706,7 @@ async function submitGuess() {
 function inputLetter(letter) {
   if (state.status !== "playing") return;
   state.currentChars[state.cursorCol] = letter;
+  playSound("type", state.settings.soundEnabled);
   const nextEmpty = state.currentChars.findIndex((ch, idx) => idx > state.cursorCol && ch === "");
   if (nextEmpty !== -1) {
     state.cursorCol = nextEmpty;
@@ -454,6 +724,7 @@ function deleteLetter() {
     state.cursorCol -= 1;
     state.currentChars[state.cursorCol] = "";
   }
+  playSound("delete", state.settings.soundEnabled);
   renderBoard();
 }
 
@@ -468,8 +739,18 @@ function handleVirtualKey(key) {
 }
 
 function buildShareText() {
-  const modeLabel = state.mode === "daily" ? `Diario ${getLocalDateKey()}` : state.mode === "challenge" ? "Reto" : "Ilimitado";
+  const modeLabel =
+    state.mode === "daily"
+      ? `Diario ${getLocalDateKey()}`
+      : state.mode === "challenge"
+        ? "Reto"
+        : state.mode === "timed"
+          ? "90s"
+          : state.mode === "room" && state.room
+            ? `Sala ${state.room.code}`
+            : "Ilimitado";
   const score = state.status === "won" ? `${state.guesses.length}/${state.maxAttempts}` : `X/${state.maxAttempts}`;
+  const hintMark = state.hintsUsed > 0 ? ` 💡${state.hintsUsed}` : "";
   const grid = state.guesses
     .map((g) =>
       g.evaluation
@@ -477,13 +758,41 @@ function buildShareText() {
         .join("")
     )
     .join("\n");
-  return `Lizzy (${modeLabel} · ${state.length}L) ${score}\n\n${grid}\n\njvargas.com.ar`;
+  return `Lizzy (${modeLabel} · ${state.length}L) ${score}${hintMark}\n\n${grid}\n\nhttps://jvargas.com.ar/lizzy/`;
+}
+
+function connectRoomStream(code, playerId) {
+  disconnectRoomStream();
+  state.roomPlayerId = playerId;
+  const es = new EventSource(`api/rooms/${encodeURIComponent(code)}/events?playerId=${encodeURIComponent(playerId)}`);
+  es.onmessage = (evt) => {
+    try {
+      const room = JSON.parse(evt.data);
+      applyRoomSnapshot(room);
+    } catch {
+      // Ignorar tramas inválidas
+    }
+  };
+  es.addEventListener("room_error", () => {
+    showToast("La sala ha expirado");
+    disconnectRoomStream();
+  });
+  state.roomSource = es;
+}
+
+function getRoomInviteUrl() {
+  if (!state.room) return window.location.href;
+  return `${window.location.origin}${window.location.pathname}?sala=${state.room.code}`;
 }
 
 function closeAllModals() {
   document.querySelectorAll(".modal-backdrop").forEach((m) => {
     m.hidden = true;
   });
+  if (state.dailyCountdownInterval) {
+    clearInterval(state.dailyCountdownInterval);
+    state.dailyCountdownInterval = null;
+  }
   const vid = document.getElementById("help-tutorial-video");
   if (vid && !vid.paused) vid.pause();
 }
@@ -493,9 +802,7 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const anyModalOpen = [...document.querySelectorAll(".modal-backdrop")].some((m) => !m.hidden);
   if (anyModalOpen) {
-    if (e.key === "Escape") {
-      closeAllModals();
-    }
+    if (e.key === "Escape") closeAllModals();
     return;
   }
 
@@ -534,12 +841,20 @@ document.querySelectorAll("[data-mode]").forEach((btn) => {
       document.getElementById("modal-challenge").hidden = false;
       return;
     }
+    if (mode === "room") {
+      document.getElementById("modal-room").hidden = false;
+      return;
+    }
     startRound({ mode, length: state.length, challenge: mode === "challenge" ? state.challengeMeta : null });
   });
 });
 
 document.querySelectorAll("[data-len]").forEach((btn) => {
   btn.addEventListener("click", () => {
+    if (state.mode === "room") {
+      showToast("En una sala multijugador la longitud es fija");
+      return;
+    }
     const len = Number(btn.dataset.len);
     const nextMode = state.mode === "challenge" ? "unlimited" : state.mode;
     startRound({ mode: nextMode, length: len });
@@ -556,30 +871,54 @@ document.getElementById("btn-create-challenge").addEventListener("click", () => 
   document.getElementById("modal-challenge").hidden = false;
 });
 
+document.getElementById("btn-open-room").addEventListener("click", () => {
+  document.getElementById("modal-room").hidden = false;
+});
+
 document.getElementById("btn-help").addEventListener("click", () => {
   document.getElementById("modal-help").hidden = false;
 });
 
+// Pista en 2 niveles: 1er clic = definición, 2do clic = revela 1 letra exacta
 els.btnHint.addEventListener("click", async () => {
-  if (!els.hintBox.hidden) {
-    els.hintBox.hidden = true;
-    els.btnHint.classList.remove("is-active");
-    return;
-  }
+  if (state.status !== "playing") return;
 
-  els.btnHint.classList.add("is-active");
-  if (state.mode === "challenge" && state.challengeMeta?.hint) {
-    els.hintBox.textContent = `Pista: ${state.challengeMeta.hint}`;
+  if (state.hintLevel === 0) {
+    state.hintLevel = 1;
+    els.btnHint.classList.add("is-active");
+    if (state.mode === "challenge" && state.challengeMeta?.hint) {
+      els.hintBox.textContent = `Pista: ${state.challengeMeta.hint} (Pulsa ? de nuevo para revelar 1 letra)`;
+      els.hintBox.hidden = false;
+      return;
+    }
+    const targetWord = state.solution;
+    els.hintBox.textContent = "Buscando pista...";
     els.hintBox.hidden = false;
+    const info = await fetchWordInsights(targetWord);
+    if (state.solution !== targetWord || state.hintLevel === 0) return;
+    els.hintBox.textContent = `${buildWordHint(targetWord, info)} (Pulsa ? otra vez para revelar 1 letra)`;
     return;
   }
 
-  const targetWord = state.solution;
-  els.hintBox.textContent = "Buscando pista...";
-  els.hintBox.hidden = false;
-  const info = await fetchWordInsights(targetWord);
-  if (state.solution !== targetWord || els.hintBox.hidden) return;
-  els.hintBox.textContent = buildWordHint(targetWord, info);
+  if (state.hintLevel === 1) {
+    const emptyOrWrongIdx = [];
+    for (let i = 0; i < state.length; i++) {
+      if (state.currentChars[i] !== state.solution[i]) emptyOrWrongIdx.push(i);
+    }
+    if (emptyOrWrongIdx.length > 0) {
+      const pick = emptyOrWrongIdx[Math.floor(Math.random() * emptyOrWrongIdx.length)];
+      state.currentChars[pick] = state.solution[pick];
+      state.hintsUsed += 1;
+      state.hintLevel = 2;
+      playSound("type", state.settings.soundEnabled);
+      renderBoard();
+      showToast(`Letra revelada en posición ${pick + 1}: ${state.solution[pick]}`);
+    }
+    return;
+  }
+
+  // Tercer clic: ocultar/mostrar cuadro
+  els.hintBox.hidden = !els.hintBox.hidden;
 });
 
 document.getElementById("btn-stats").addEventListener("click", () => {
@@ -597,30 +936,29 @@ document.getElementById("btn-theme").addEventListener("click", () => {
 });
 
 document.querySelectorAll("[data-close]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.getElementById(btn.dataset.close).hidden = true;
-    if (btn.dataset.close === "modal-help") {
-      const vid = document.getElementById("help-tutorial-video");
-      if (vid && !vid.paused) vid.pause();
-    }
-  });
+  btn.addEventListener("click", () => closeAllModals());
 });
 
 document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
   backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop) {
-      backdrop.hidden = true;
-      if (backdrop.id === "modal-help") {
-        const vid = document.getElementById("help-tutorial-video");
-        if (vid && !vid.paused) vid.pause();
-      }
-    }
+    if (e.target === backdrop) closeAllModals();
   });
+});
+
+els.optHardMode.addEventListener("change", () => {
+  state.settings.hardMode = els.optHardMode.checked;
+  safeWriteJson(STORAGE_KEYS.SETTINGS, state.settings);
+});
+
+els.optSound.addEventListener("change", () => {
+  state.settings.soundEnabled = els.optSound.checked;
+  safeWriteJson(STORAGE_KEYS.SETTINGS, state.settings);
 });
 
 els.optAllowAny.addEventListener("change", () => {
   state.settings.allowAnyWord = els.optAllowAny.checked;
   safeWriteJson(STORAGE_KEYS.SETTINGS, state.settings);
+  updateIntroButtonState();
 });
 
 els.optHighContrast.addEventListener("change", () => {
@@ -671,20 +1009,124 @@ document.getElementById("btn-share-result").addEventListener("click", async () =
   }
 });
 
+document.getElementById("btn-share-whatsapp").addEventListener("click", () => {
+  const txt = buildShareText();
+  window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener,noreferrer");
+});
+
 document.getElementById("btn-play-again").addEventListener("click", () => {
-  document.getElementById("modal-stats").hidden = true;
-  startRound({ mode: "unlimited", length: state.length, forceNew: true });
+  closeAllModals();
+  if (state.mode === "room" && state.room) {
+    els.btnRoomRematch.click();
+  } else {
+    startRound({ mode: state.mode === "timed" ? "timed" : "unlimited", length: state.length, forceNew: true });
+  }
+});
+
+// Eventos de Sala Multijugador
+document.getElementById("room-create-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const hostName = els.rmName.value.trim() || "Anfitrión";
+  localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, hostName);
+  try {
+    const res = await fetch("api/rooms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: els.rmMode.value,
+        length: Number(els.rmLen.value),
+        hostName,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "No se pudo crear la sala");
+      return;
+    }
+    closeAllModals();
+    state.currentChars = new Array(data.room.length).fill("");
+    state.cursorCol = 0;
+    connectRoomStream(data.room.code, data.playerId);
+    applyRoomSnapshot(data.room);
+    showToast(`Sala ${data.room.code} creada`);
+  } catch {
+    showToast("Error al conectar con el servidor de salas");
+  }
+});
+
+document.getElementById("room-join-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = els.rmCode.value.trim().toUpperCase();
+  const playerName = els.rmName.value.trim() || "Jugador";
+  if (!code) return;
+  localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, playerName);
+  try {
+    const res = await fetch(`api/rooms/${encodeURIComponent(code)}/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerName }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "No se pudo unir a la sala");
+      return;
+    }
+    closeAllModals();
+    state.currentChars = new Array(data.room.length).fill("");
+    state.cursorCol = 0;
+    connectRoomStream(data.room.code, data.playerId);
+    applyRoomSnapshot(data.room);
+    showToast(`Te uniste a la sala ${data.room.code}`);
+  } catch {
+    showToast("Error al conectar con la sala");
+  }
+});
+
+document.getElementById("btn-room-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(getRoomInviteUrl());
+    showToast("Enlace de sala copiado");
+  } catch {
+    showToast("No se pudo copiar el enlace");
+  }
+});
+
+document.getElementById("btn-room-wa").addEventListener("click", () => {
+  const modeLabel = state.room?.mode === "coop" ? "Cooperativo" : "Competitivo";
+  const msg = `¡Únete a mi sala de Lizzy (${modeLabel} · ${state.length} letras)!\nCódigo: ${state.room?.code}\n${getRoomInviteUrl()}`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+});
+
+els.btnRoomRematch.addEventListener("click", async () => {
+  if (!state.room) return;
+  try {
+    const res = await fetch(`api/rooms/${encodeURIComponent(state.room.code)}/rematch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId: state.roomPlayerId }),
+    });
+    const data = await res.json();
+    if (!res.ok) showToast(data.error || "No se pudo reiniciar");
+  } catch {
+    showToast("Error de conexión");
+  }
 });
 
 window.addEventListener("resize", renderBoard);
 
 // Inicialización
 applySettingsToDom();
+els.rmName.value = localStorage.getItem(STORAGE_KEYS.PLAYER_NAME) || "";
 const params = new URLSearchParams(window.location.search);
 const retoToken = params.get("reto");
+const salaCode = params.get("sala");
 const parsedChallenge = retoToken ? decodeChallenge(retoToken) : null;
 
-if (parsedChallenge) {
+if (salaCode) {
+  startRound({ mode: "daily", length: 5 });
+  els.rmCode.value = salaCode.toUpperCase();
+  document.getElementById("modal-room").hidden = false;
+} else if (parsedChallenge) {
   startRound({
     mode: "challenge",
     length: parsedChallenge.word.length,
