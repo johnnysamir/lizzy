@@ -165,6 +165,40 @@ body {
   letter-spacing: 0.04em;
 }
 
+.user-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.user-bar-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.user-name {
+  font-weight: 700;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-pts {
+  font-size: 0.74rem;
+  color: var(--accent-teal);
+}
+
+.icon-pill-wide {
+  grid-column: 1 / -1;
+}
+
 .dock-card {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -1024,6 +1058,40 @@ html[data-theme="light"] .tile.is-absent {
   font-family: "JetBrains Mono", monospace;
   font-weight: 700;
   color: var(--accent-teal);
+}
+
+.modal-wide {
+  max-width: 680px;
+}
+
+.lb-table-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.lb-table th,
+.lb-table td {
+  padding: 8px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.lb-table th {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.lb-table td.mono {
+  font-family: "JetBrains Mono", monospace;
 }
 
 .sb-empty {

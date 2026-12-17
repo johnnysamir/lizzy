@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RoomManager } from "./rooms.js";
+import { UserStore } from "./store.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -11,6 +12,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const MAX_JSON_BYTES = 8 * 1024;
 
 const roomManager = new RoomManager();
+const userStore = new UserStore(path.join(__dirname, "data", "users.json"));
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -102,6 +104,62 @@ const server = http.createServer(async (req, res) => {
     } catch {
       sendJson(res, 502, { ok: false, error: "RAE_UNAVAILABLE" });
     }
+    return;
+  }
+
+  // API Autenticación, Puntuación y Ranking
+  if (reqPath === "/api/auth/register" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const result = userStore.register(body.username, body.password);
+      sendJson(res, 201, result);
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  if (reqPath === "/api/auth/login" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const result = userStore.login(body.username, body.password);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 401, { error: err.message });
+    }
+    return;
+  }
+
+  if (reqPath === "/api/auth/me" && req.method === "GET") {
+    const auth = req.headers.authorization || "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    const user = userStore.getUserByToken(token);
+    if (!user) {
+      sendJson(res, 401, { error: "Sesión no válida." });
+      return;
+    }
+    sendJson(res, 200, { user });
+    return;
+  }
+
+  if (reqPath === "/api/scores" && req.method === "POST") {
+    try {
+      const auth = req.headers.authorization || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      const body = await readJsonBody(req);
+      const result = userStore.recordGame(token, {
+        attempts: body.attempts,
+        won: Boolean(body.won),
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 401, { error: err.message });
+    }
+    return;
+  }
+
+  if (reqPath === "/api/leaderboard" && req.method === "GET") {
+    sendJson(res, 200, userStore.getLeaderboard());
     return;
   }
 

@@ -21,6 +21,9 @@ const STORAGE_KEYS = {
   DAILY: "lizzy_daily_v1",
   SETTINGS: "lizzy_settings_v1",
   PLAYER_NAME: "lizzy_player_name_v1",
+  AUTH_TOKEN: "lizzy_auth_token_v1",
+  AUTH_GUEST: "lizzy_auth_guest_v1",
+  GUEST_POINTS: "lizzy_guest_points_v1",
 };
 
 const KEYBOARD_ROWS = [
@@ -88,6 +91,10 @@ const state = {
   timedSecondsLeft: 90,
   timedInterval: null,
   dailyCountdownInterval: null,
+  authToken: localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) || "",
+  user: null,
+  guestPoints: Number(localStorage.getItem(STORAGE_KEYS.GUEST_POINTS) || "0"),
+  lastPointsEarned: 0,
   settings: safeReadJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
   stats: safeReadJson(STORAGE_KEYS.STATS, DEFAULT_STATS),
 };
@@ -148,6 +155,16 @@ const els = {
   sbChampion: document.getElementById("sb-champion"),
   sbScores: document.getElementById("sb-scores"),
   sbHistory: document.getElementById("sb-history"),
+  hudUsername: document.getElementById("hud-username"),
+  hudUserPts: document.getElementById("hud-user-pts"),
+  authForm: document.getElementById("auth-form"),
+  authUser: document.getElementById("auth-user"),
+  authPass: document.getElementById("auth-pass"),
+  authLoggedBox: document.getElementById("auth-logged-box"),
+  authLoggedName: document.getElementById("auth-logged-name"),
+  authLoggedPts: document.getElementById("auth-logged-pts"),
+  lbWeekLabel: document.getElementById("lb-week-label"),
+  lbBody: document.getElementById("lb-body"),
 };
 
 let toastTimer = null;
@@ -316,6 +333,7 @@ function applyRoomSnapshot(room) {
   renderAll();
 
   if (prevStatus === "playing" && state.status !== "playing") {
+    recordResult(state.status === "won", state.guesses.length);
     if (state.status === "won") {
       launchConfetti();
       playSound("win", state.settings.soundEnabled);
@@ -561,7 +579,53 @@ function shakeActiveRow() {
   row.classList.add("is-shake");
 }
 
+function pointsForAttempt(attempts, won) {
+  if (!won) return 0;
+  const n = Number(attempts);
+  if (!Number.isFinite(n) || n < 1) return 0;
+  return n <= 6 ? 7 - n : 1;
+}
+
+function renderUserBar() {
+  if (state.user) {
+    els.hudUsername.textContent = state.user.username;
+    els.hudUserPts.textContent = `${state.user.total.points} pts (Sem: ${state.user.week.points})`;
+    els.authForm.hidden = true;
+    els.authLoggedBox.hidden = false;
+    els.authLoggedName.textContent = `Sesión iniciada: ${state.user.username}`;
+    els.authLoggedPts.textContent = `Puntos totales: ${state.user.total.points} · Esta semana: ${state.user.week.points}`;
+  } else {
+    els.hudUsername.textContent = "Invitado";
+    els.hudUserPts.textContent = `${state.guestPoints} pts (local)`;
+    els.authForm.hidden = false;
+    els.authLoggedBox.hidden = true;
+  }
+}
+
+async function syncScoreToServer(attempts, won) {
+  if (!state.authToken) return;
+  try {
+    const res = await fetch("api/scores", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${state.authToken}`,
+      },
+      body: JSON.stringify({ attempts, won }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      state.user = data.user;
+      renderUserBar();
+    }
+  } catch {
+    // Ignorar fallo transitorio de red
+  }
+}
+
 function recordResult(won, attemptsCount = 0) {
+  const pts = pointsForAttempt(attemptsCount, won);
+  state.lastPointsEarned = pts;
   state.stats.played += 1;
   if (won) {
     state.stats.won += 1;
@@ -576,6 +640,14 @@ function recordResult(won, attemptsCount = 0) {
     state.stats.streak = 0;
   }
   safeWriteJson(STORAGE_KEYS.STATS, state.stats);
+
+  if (state.authToken) {
+    syncScoreToServer(attemptsCount, won);
+  } else {
+    state.guestPoints += pts;
+    localStorage.setItem(STORAGE_KEYS.GUEST_POINTS, String(state.guestPoints));
+    renderUserBar();
+  }
 }
 
 function renderGuessDistribution() {
@@ -666,10 +738,11 @@ function openStatsModal(showEndgame = false) {
 
   if (showEndgame && state.status !== "playing") {
     els.endgameSummary.hidden = false;
+    const ptsTag = state.lastPointsEarned > 0 ? ` (+${state.lastPointsEarned} pts)` : "";
     els.endgameStatus.textContent =
       state.status === "won"
-        ? `¡Acertaste en ${state.guesses.length} de ${state.maxAttempts} intentos!`
-        : "Se agotaron los intentos";
+        ? `¡Acertaste en ${state.guesses.length} de ${state.maxAttempts} intentos!${ptsTag}`
+        : "Se agotaron los intentos (0 pts)";
     els.endgameWord.textContent = state.solution || "—";
     loadEndgameInsights(state.solution);
   } else {
@@ -1012,6 +1085,103 @@ document.getElementById("btn-stats").addEventListener("click", () => {
   openStatsModal(state.status !== "playing");
 });
 
+document.getElementById("btn-auth").addEventListener("click", () => {
+  renderUserBar();
+  document.getElementById("modal-auth").hidden = false;
+});
+
+async function submitAuth(endpoint) {
+  const username = els.authUser.value.trim();
+  const password = els.authPass.value;
+  try {
+    const res = await fetch(`api/auth/${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Error de autenticación");
+      return;
+    }
+    state.authToken = data.token;
+    state.user = data.user;
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.token);
+    localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, data.user.username);
+    localStorage.removeItem(STORAGE_KEYS.AUTH_GUEST);
+    els.rmName.value = data.user.username;
+    renderUserBar();
+    closeAllModals();
+    showToast(`Bienvenido, ${data.user.username}`);
+  } catch {
+    showToast("Error de conexión con el servidor");
+  }
+}
+
+els.authForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  submitAuth("login");
+});
+
+document.getElementById("btn-register").addEventListener("click", () => {
+  if (!els.authForm.reportValidity()) return;
+  submitAuth("register");
+});
+
+document.getElementById("btn-guest").addEventListener("click", () => {
+  localStorage.setItem(STORAGE_KEYS.AUTH_GUEST, "1");
+  renderUserBar();
+  closeAllModals();
+  showToast("Modo invitado activado");
+});
+
+document.getElementById("btn-logout").addEventListener("click", () => {
+  state.authToken = "";
+  state.user = null;
+  localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+  renderUserBar();
+  showToast("Sesión cerrada");
+});
+
+document.getElementById("btn-leaderboard").addEventListener("click", async () => {
+  document.getElementById("modal-leaderboard").hidden = false;
+  els.lbBody.innerHTML = "";
+  try {
+    const res = await fetch("api/leaderboard");
+    const data = await res.json();
+    els.lbWeekLabel.textContent = `Semana actual desde el lunes ${data.weekStart} · 1.º: 6 pts … 6.º: 1 pt`;
+    const players = Array.isArray(data.players) ? data.players : [];
+    if (players.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.textContent = "Aún no hay jugadores registrados.";
+      tr.appendChild(td);
+      els.lbBody.appendChild(tr);
+      return;
+    }
+    for (const p of players) {
+      const tr = document.createElement("tr");
+      const cells = [
+        p.username,
+        String(p.week.points),
+        `${p.week.played} / ${p.week.won} / ${p.week.lost}`,
+        String(p.total.points),
+        `${p.total.played} / ${p.total.won} / ${p.total.lost}`,
+      ];
+      cells.forEach((txt, idx) => {
+        const td = document.createElement("td");
+        if (idx > 0) td.className = "mono";
+        td.textContent = txt;
+        tr.appendChild(td);
+      });
+      els.lbBody.appendChild(tr);
+    }
+  } catch {
+    showToast("No se pudo cargar el ranking");
+  }
+});
+
 document.getElementById("btn-settings").addEventListener("click", () => {
   document.getElementById("modal-settings").hidden = false;
 });
@@ -1207,7 +1377,27 @@ window.addEventListener("resize", renderBoard);
 
 // Inicialización
 applySettingsToDom();
+renderUserBar();
 els.rmName.value = localStorage.getItem(STORAGE_KEYS.PLAYER_NAME) || "";
+
+if (state.authToken) {
+  fetch("api/auth/me", { headers: { Authorization: `Bearer ${state.authToken}` } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data?.user) {
+        state.user = data.user;
+        localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, data.user.username);
+        els.rmName.value = data.user.username;
+      } else {
+        state.authToken = "";
+        localStorage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
+      }
+      renderUserBar();
+    })
+    .catch(() => {});
+} else if (!localStorage.getItem(STORAGE_KEYS.AUTH_GUEST)) {
+  document.getElementById("modal-auth").hidden = false;
+}
 const params = new URLSearchParams(window.location.search);
 const retoToken = params.get("reto");
 const salaCode = params.get("sala");

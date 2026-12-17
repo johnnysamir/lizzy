@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-es.js";
 import { buildWordHint, parseRaeMeanings, parseWiktionaryExtract } from "../public/js/word-info.js";
 import { RoomManager } from "../rooms.js";
+import { UserStore, calculatePoints, getWeekStartKey } from "../store.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -233,4 +237,57 @@ test("RoomManager soporta modo competitivo (versus) y cooperativo (coop) con rev
       assert.equal(reset.roundHistory.length, 0);
     }
   }
+});
+
+test("calculatePoints asigna 6..1 puntos según intento y 0 en derrota", () => {
+  assert.equal(calculatePoints(1, true), 6);
+  assert.equal(calculatePoints(2, true), 5);
+  assert.equal(calculatePoints(3, true), 4);
+  assert.equal(calculatePoints(4, true), 3);
+  assert.equal(calculatePoints(5, true), 2);
+  assert.equal(calculatePoints(6, true), 1);
+  assert.equal(calculatePoints(7, true), 1);
+  assert.equal(calculatePoints(4, false), 0);
+});
+
+test("getWeekStartKey inicia las semanas los lunes", () => {
+  // 2026-12-14 es lunes; 2026-12-17 es jueves; 2026-12-20 es domingo
+  assert.equal(getWeekStartKey(new Date(2026, 11, 14)), "2026-12-14");
+  assert.equal(getWeekStartKey(new Date(2026, 11, 17)), "2026-12-14");
+  assert.equal(getWeekStartKey(new Date(2026, 11, 20)), "2026-12-14");
+  // 2026-12-21 es el lunes siguiente
+  assert.equal(getWeekStartKey(new Date(2026, 11, 21)), "2026-12-21");
+});
+
+test("UserStore registra, autentica, acumula puntos semanales/totales y ordena ranking", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lizzy-store-"));
+  const store = new UserStore(path.join(tmpDir, "users.json"));
+
+  const ana = store.register("Ana", "1234");
+  assert.throws(() => store.register("ana", "9999"), /ya existe/);
+  assert.throws(() => store.login("Ana", "wrong"), /incorrectos/);
+  assert.equal(store.login("Ana", "1234").user.username, "Ana");
+
+  const luis = store.register("Luis", "abcd");
+  const thursday = new Date(2026, 11, 17);
+  const nextMonday = new Date(2026, 11, 21);
+
+  store.recordGame(ana.token, { attempts: 1, won: true }, thursday); // +6
+  store.recordGame(ana.token, { attempts: 6, won: false }, thursday); // +0
+  store.recordGame(luis.token, { attempts: 3, won: true }, thursday); // +4
+  store.recordGame(luis.token, { attempts: 2, won: true }, nextMonday); // +5 nueva semana
+
+  const lbWeek2 = store.getLeaderboard(nextMonday);
+  assert.equal(lbWeek2.weekStart, "2026-12-21");
+  assert.equal(lbWeek2.players[0].username, "Luis");
+  assert.equal(lbWeek2.players[0].week.points, 5);
+  assert.equal(lbWeek2.players[0].total.points, 9);
+  assert.equal(lbWeek2.players[0].total.played, 2);
+  assert.equal(lbWeek2.players[0].total.won, 2);
+  assert.equal(lbWeek2.players[1].username, "Ana");
+  assert.equal(lbWeek2.players[1].week.points, 0);
+  assert.equal(lbWeek2.players[1].total.points, 6);
+  assert.equal(lbWeek2.players[1].total.lost, 1);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
 });
