@@ -1061,7 +1061,45 @@ html[data-theme="light"] .tile.is-absent {
 }
 
 .modal-wide {
-  max-width: 680px;
+  max-width: 720px;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.auth-notice {
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid var(--accent-teal);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
+.auth-notice[hidden],
+.form-stack[hidden],
+.auth-tabs[hidden] {
+  display: none;
+}
+
+.lb-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lb-controls select {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-base);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.82rem;
 }
 
 .lb-table-wrap {

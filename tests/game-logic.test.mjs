@@ -8,6 +8,8 @@ import { DICTIONARY, SOLUTIONS, normalizeSpanishWord } from "../public/js/words-
 import { buildWordHint, parseRaeMeanings, parseWiktionaryExtract } from "../public/js/word-info.js";
 import { RoomManager } from "../rooms.js";
 import { UserStore, calculatePoints, getWeekStartKey } from "../store.js";
+import { getWeekRange } from "../db.js";
+import { loadEnvFile } from "../env.js";
 import {
   SUPPORTED_LENGTHS,
   decodeChallenge,
@@ -289,5 +291,24 @@ test("UserStore registra, autentica, acumula puntos semanales/totales y ordena r
   assert.equal(lbWeek2.players[1].total.points, 6);
   assert.equal(lbWeek2.players[1].total.lost, 1);
 
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("getWeekRange devuelve lunes a domingo exactos", () => {
+  const range = getWeekRange(new Date(2026, 11, 17)); // Jueves
+  assert.deepEqual(range, { weekStart: "2026-12-14", weekEnd: "2026-12-20" });
+});
+
+test("loadEnvFile carga claves desde archivo .env sin sobrescribir existentes", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lizzy-env-"));
+  const envPath = path.join(tmpDir, ".env");
+  fs.writeFileSync(envPath, "LIZZY_TEST_A=hello\n# comment\nLIZZY_TEST_B='world'\n", "utf8");
+  process.env.LIZZY_TEST_A = "preset";
+  delete process.env.LIZZY_TEST_B;
+  loadEnvFile(envPath);
+  assert.equal(process.env.LIZZY_TEST_A, "preset");
+  assert.equal(process.env.LIZZY_TEST_B, "world");
+  delete process.env.LIZZY_TEST_A;
+  delete process.env.LIZZY_TEST_B;
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

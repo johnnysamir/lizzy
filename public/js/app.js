@@ -157,13 +157,25 @@ const els = {
   sbHistory: document.getElementById("sb-history"),
   hudUsername: document.getElementById("hud-username"),
   hudUserPts: document.getElementById("hud-user-pts"),
-  authForm: document.getElementById("auth-form"),
-  authUser: document.getElementById("auth-user"),
-  authPass: document.getElementById("auth-pass"),
+  authTabs: document.getElementById("auth-tabs"),
+  authNotice: document.getElementById("auth-notice"),
+  authLoginForm: document.getElementById("auth-login-form"),
+  authLoginId: document.getElementById("auth-login-id"),
+  authLoginPass: document.getElementById("auth-login-pass"),
+  authRegisterForm: document.getElementById("auth-register-form"),
+  authRegUser: document.getElementById("auth-reg-user"),
+  authRegEmail: document.getElementById("auth-reg-email"),
+  authRegPass: document.getElementById("auth-reg-pass"),
+  authForgotForm: document.getElementById("auth-forgot-form"),
+  authForgotEmail: document.getElementById("auth-forgot-email"),
+  authResetForm: document.getElementById("auth-reset-form"),
+  authResetPass: document.getElementById("auth-reset-pass"),
   authLoggedBox: document.getElementById("auth-logged-box"),
   authLoggedName: document.getElementById("auth-logged-name"),
   authLoggedPts: document.getElementById("auth-logged-pts"),
   lbWeekLabel: document.getElementById("lb-week-label"),
+  lbWeekSelect: document.getElementById("lb-week-select"),
+  lbTop10Body: document.getElementById("lb-top10-body"),
   lbBody: document.getElementById("lb-body"),
 };
 
@@ -586,19 +598,45 @@ function pointsForAttempt(attempts, won) {
   return n <= 6 ? 7 - n : 1;
 }
 
+function setAuthTab(tabName) {
+  document.querySelectorAll("[data-auth-tab]").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.authTab === tabName);
+  });
+  els.authLoginForm.hidden = tabName !== "login";
+  els.authRegisterForm.hidden = tabName !== "register";
+  els.authForgotForm.hidden = tabName !== "forgot";
+  els.authResetForm.hidden = tabName !== "reset";
+  els.authTabs.hidden = tabName === "reset" || Boolean(state.user);
+}
+
+function showAuthNotice(msg) {
+  if (!msg) {
+    els.authNotice.hidden = true;
+    els.authNotice.textContent = "";
+  } else {
+    els.authNotice.textContent = msg;
+    els.authNotice.hidden = false;
+  }
+}
+
 function renderUserBar() {
   if (state.user) {
     els.hudUsername.textContent = state.user.username;
     els.hudUserPts.textContent = `${state.user.total.points} pts (Sem: ${state.user.week.points})`;
-    els.authForm.hidden = true;
+    els.authTabs.hidden = true;
+    els.authLoginForm.hidden = true;
+    els.authRegisterForm.hidden = true;
+    els.authForgotForm.hidden = true;
+    els.authResetForm.hidden = true;
     els.authLoggedBox.hidden = false;
     els.authLoggedName.textContent = `Sesión iniciada: ${state.user.username}`;
     els.authLoggedPts.textContent = `Puntos totales: ${state.user.total.points} · Esta semana: ${state.user.week.points}`;
   } else {
     els.hudUsername.textContent = "Invitado";
     els.hudUserPts.textContent = `${state.guestPoints} pts (local)`;
-    els.authForm.hidden = false;
     els.authLoggedBox.hidden = true;
+    els.authTabs.hidden = false;
+    setAuthTab("login");
   }
 }
 
@@ -611,7 +649,12 @@ async function syncScoreToServer(attempts, won) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${state.authToken}`,
       },
-      body: JSON.stringify({ attempts, won }),
+      body: JSON.stringify({
+        mode: state.mode,
+        wordLength: state.length,
+        attempts,
+        won,
+      }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -1086,22 +1129,33 @@ document.getElementById("btn-stats").addEventListener("click", () => {
 });
 
 document.getElementById("btn-auth").addEventListener("click", () => {
+  showAuthNotice("");
   renderUserBar();
   document.getElementById("modal-auth").hidden = false;
 });
 
-async function submitAuth(endpoint) {
-  const username = els.authUser.value.trim();
-  const password = els.authPass.value;
+document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    showAuthNotice("");
+    setAuthTab(btn.dataset.authTab);
+  });
+});
+
+els.authLoginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showAuthNotice("");
   try {
-    const res = await fetch(`api/auth/${endpoint}`, {
+    const res = await fetch("api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({
+        identifier: els.authLoginId.value.trim(),
+        password: els.authLoginPass.value,
+      }),
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast(data.error || "Error de autenticación");
+      showAuthNotice(data.error || "Error al iniciar sesión");
       return;
     }
     state.authToken = data.token;
@@ -1114,18 +1168,85 @@ async function submitAuth(endpoint) {
     closeAllModals();
     showToast(`Bienvenido, ${data.user.username}`);
   } catch {
-    showToast("Error de conexión con el servidor");
+    showAuthNotice("Error de conexión con el servidor");
   }
-}
-
-els.authForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  submitAuth("login");
 });
 
-document.getElementById("btn-register").addEventListener("click", () => {
-  if (!els.authForm.reportValidity()) return;
-  submitAuth("register");
+els.authRegisterForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showAuthNotice("");
+  try {
+    const res = await fetch("api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: els.authRegUser.value.trim(),
+        email: els.authRegEmail.value.trim(),
+        password: els.authRegPass.value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showAuthNotice(data.error || "No se pudo crear la cuenta");
+      return;
+    }
+    if (data.pendingActivation) {
+      showAuthNotice(data.message || "Cuenta creada. Revisa tu correo para activarla.");
+      setAuthTab("login");
+      return;
+    }
+    state.authToken = data.token;
+    state.user = data.user;
+    localStorage.setItem(STORAGE_KEYS.AUTH_TOKEN, data.token);
+    localStorage.setItem(STORAGE_KEYS.PLAYER_NAME, data.user.username);
+    renderUserBar();
+    closeAllModals();
+    showToast(`Bienvenido, ${data.user.username}`);
+  } catch {
+    showAuthNotice("Error de conexión con el servidor");
+  }
+});
+
+els.authForgotForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showAuthNotice("");
+  try {
+    const res = await fetch("api/auth/forgot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: els.authForgotEmail.value.trim() }),
+    });
+    const data = await res.json();
+    showAuthNotice(data.message || "Revisa tu correo para restablecer tu contraseña.");
+  } catch {
+    showAuthNotice("Error de conexión con el servidor");
+  }
+});
+
+let pendingResetToken = "";
+els.authResetForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showAuthNotice("");
+  try {
+    const res = await fetch("api/auth/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: pendingResetToken,
+        password: els.authResetPass.value,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showAuthNotice(data.error || "No se pudo restablecer la contraseña");
+      return;
+    }
+    pendingResetToken = "";
+    setAuthTab("login");
+    showAuthNotice(data.message || "Contraseña actualizada. Ya puedes iniciar sesión.");
+  } catch {
+    showAuthNotice("Error de conexión con el servidor");
+  }
 });
 
 document.getElementById("btn-guest").addEventListener("click", () => {
@@ -1143,19 +1264,60 @@ document.getElementById("btn-logout").addEventListener("click", () => {
   showToast("Sesión cerrada");
 });
 
-document.getElementById("btn-leaderboard").addEventListener("click", async () => {
-  document.getElementById("modal-leaderboard").hidden = false;
+async function loadLeaderboard(weekStart = "") {
+  els.lbTop10Body.innerHTML = "";
   els.lbBody.innerHTML = "";
   try {
-    const res = await fetch("api/leaderboard");
+    const qs = weekStart ? `?week=${encodeURIComponent(weekStart)}` : "";
+    const res = await fetch(`api/leaderboard${qs}`);
     const data = await res.json();
-    els.lbWeekLabel.textContent = `Semana actual desde el lunes ${data.weekStart} · 1.º: 6 pts … 6.º: 1 pt`;
+    els.lbWeekLabel.textContent = `Semana: ${data.weekStart} al ${data.weekEnd || ""} (Lun–Dom) · 1.º: 6 pts … 6.º: 1 pt`;
+
+    const weeks = Array.isArray(data.availableWeeks) ? data.availableWeeks : [];
+    els.lbWeekSelect.innerHTML = "";
+    for (const w of weeks) {
+      const opt = document.createElement("option");
+      opt.value = w.weekStart;
+      opt.textContent = `${w.weekStart} → ${w.weekEnd}`;
+      if (w.weekStart === data.weekStart) opt.selected = true;
+      els.lbWeekSelect.appendChild(opt);
+    }
+
+    const top10 = Array.isArray(data.top10) ? data.top10 : [];
+    if (top10.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 6;
+      td.textContent = "Aún no hay puntajes registrados en esta semana.";
+      tr.appendChild(td);
+      els.lbTop10Body.appendChild(tr);
+    } else {
+      for (const r of top10) {
+        const tr = document.createElement("tr");
+        const cells = [
+          `#${r.rank}`,
+          r.username,
+          String(r.points),
+          String(r.played),
+          String(r.won),
+          String(r.lost),
+        ];
+        cells.forEach((txt, idx) => {
+          const td = document.createElement("td");
+          if (idx !== 1) td.className = "mono";
+          td.textContent = txt;
+          tr.appendChild(td);
+        });
+        els.lbTop10Body.appendChild(tr);
+      }
+    }
+
     const players = Array.isArray(data.players) ? data.players : [];
     if (players.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
       td.colSpan = 5;
-      td.textContent = "Aún no hay jugadores registrados.";
+      td.textContent = "Aún no hay jugadores activos.";
       tr.appendChild(td);
       els.lbBody.appendChild(tr);
       return;
@@ -1180,6 +1342,15 @@ document.getElementById("btn-leaderboard").addEventListener("click", async () =>
   } catch {
     showToast("No se pudo cargar el ranking");
   }
+}
+
+document.getElementById("btn-leaderboard").addEventListener("click", () => {
+  document.getElementById("modal-leaderboard").hidden = false;
+  loadLeaderboard();
+});
+
+els.lbWeekSelect.addEventListener("change", () => {
+  loadLeaderboard(els.lbWeekSelect.value);
 });
 
 document.getElementById("btn-settings").addEventListener("click", () => {
@@ -1401,7 +1572,31 @@ if (state.authToken) {
 const params = new URLSearchParams(window.location.search);
 const retoToken = params.get("reto");
 const salaCode = params.get("sala");
+const activateToken = params.get("activar");
+const recoverToken = params.get("recuperar");
 const parsedChallenge = retoToken ? decodeChallenge(retoToken) : null;
+
+if (activateToken) {
+  fetch("api/auth/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: activateToken }),
+  })
+    .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+    .then(({ ok, d }) => {
+      document.getElementById("modal-auth").hidden = false;
+      setAuthTab("login");
+      showAuthNotice(ok ? `¡Cuenta ${d.username} activada! Ya puedes iniciar sesión.` : (d.error || "No se pudo activar."));
+      window.history.replaceState({}, "", window.location.pathname);
+    })
+    .catch(() => {});
+} else if (recoverToken) {
+  pendingResetToken = recoverToken;
+  document.getElementById("modal-auth").hidden = false;
+  setAuthTab("reset");
+  showAuthNotice("Ingresa tu nueva contraseña.");
+  window.history.replaceState({}, "", window.location.pathname);
+}
 
 if (salaCode) {
   startRound({ mode: "daily", length: 5 });

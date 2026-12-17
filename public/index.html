@@ -23,7 +23,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">LIZZY</h1>
-            <span class="brand-version mono">v2.2.0</span>
+            <span class="brand-version mono">v2.3.0</span>
           </div>
           <span class="brand-sub">Laboratorio Léxico</span>
         </div>
@@ -381,7 +381,7 @@
     </div>
   </div>
 
-  <!-- Modal: Autenticación / Invitado -->
+  <!-- Modal: Autenticación / Invitado / Recuperación -->
   <div class="modal-backdrop" id="modal-auth" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="modal-head">
@@ -389,40 +389,101 @@
         <button type="button" class="modal-close" data-close="modal-auth" aria-label="Cerrar">✕</button>
       </div>
       <div class="modal-body form-stack">
-        <p class="muted-note" id="auth-desc">Inicia sesión o regístrate para guardar tus puntos en el Ranking semanal y total. También puedes jugar como invitado.</p>
+        <p class="muted-note" id="auth-desc">Inicia sesión o regístrate con tu correo para guardar tus puntos en el Ranking semanal y total.</p>
+        <div class="auth-notice" id="auth-notice" hidden></div>
+
         <div id="auth-logged-box" class="endgame-box" hidden>
           <div class="endgame-status" id="auth-logged-name"></div>
           <p class="muted-note" id="auth-logged-pts"></p>
           <button type="button" class="secondary-btn" id="btn-logout">Cerrar sesión</button>
         </div>
-        <form class="form-stack" id="auth-form">
+
+        <div id="auth-tabs" class="auth-tabs">
+          <button type="button" class="pill-btn is-active" data-auth-tab="login">Entrar</button>
+          <button type="button" class="pill-btn" data-auth-tab="register">Crear cuenta</button>
+          <button type="button" class="pill-btn" data-auth-tab="forgot">Recuperar</button>
+        </div>
+
+        <form class="form-stack" id="auth-login-form">
           <label class="field">
-            <span>Usuario</span>
-            <input type="text" id="auth-user" maxlength="24" minlength="2" required placeholder="Ej: Johnny" autocomplete="username" />
+            <span>Usuario o correo</span>
+            <input type="text" id="auth-login-id" maxlength="160" required placeholder="Ej: Johnny o correo@..." autocomplete="username" />
           </label>
           <label class="field">
             <span>Contraseña</span>
-            <input type="password" id="auth-pass" minlength="4" required placeholder="Mínimo 4 caracteres" autocomplete="current-password" />
+            <input type="password" id="auth-login-pass" minlength="4" required placeholder="Tu contraseña" autocomplete="current-password" />
           </label>
-          <div class="endgame-actions">
-            <button type="submit" class="primary-btn" data-auth-action="login">Iniciar sesión</button>
-            <button type="button" class="secondary-btn" id="btn-register">Crear cuenta</button>
-          </div>
+          <button type="submit" class="primary-btn">Iniciar sesión</button>
         </form>
+
+        <form class="form-stack" id="auth-register-form" hidden>
+          <label class="field">
+            <span>Usuario</span>
+            <input type="text" id="auth-reg-user" maxlength="24" minlength="2" required placeholder="Ej: Johnny" autocomplete="username" />
+          </label>
+          <label class="field">
+            <span>Correo electrónico (para activar cuenta)</span>
+            <input type="email" id="auth-reg-email" maxlength="160" required placeholder="tu@correo.com" autocomplete="email" />
+          </label>
+          <label class="field">
+            <span>Contraseña</span>
+            <input type="password" id="auth-reg-pass" minlength="4" required placeholder="Mínimo 4 caracteres" autocomplete="new-password" />
+          </label>
+          <button type="submit" class="primary-btn">Crear cuenta y enviar correo</button>
+        </form>
+
+        <form class="form-stack" id="auth-forgot-form" hidden>
+          <label class="field">
+            <span>Correo registrado</span>
+            <input type="email" id="auth-forgot-email" maxlength="160" required placeholder="tu@correo.com" autocomplete="email" />
+          </label>
+          <button type="submit" class="primary-btn">Enviar enlace de recuperación</button>
+        </form>
+
+        <form class="form-stack" id="auth-reset-form" hidden>
+          <label class="field">
+            <span>Nueva contraseña</span>
+            <input type="password" id="auth-reset-pass" minlength="4" required placeholder="Mínimo 4 caracteres" autocomplete="new-password" />
+          </label>
+          <button type="submit" class="primary-btn">Guardar nueva contraseña</button>
+        </form>
+
         <button type="button" class="action-btn" id="btn-guest">Entrar como invitado</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Ranking / Tabla de Puntuación -->
+  <!-- Modal: Ranking / Tabla de Puntuación y Top 10 Semanal -->
   <div class="modal-backdrop" id="modal-leaderboard" hidden>
     <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="lb-title">
       <div class="modal-head">
         <h2 id="lb-title">Tabla de Puntuación</h2>
         <button type="button" class="modal-close" data-close="modal-leaderboard" aria-label="Cerrar">✕</button>
       </div>
-      <div class="modal-body">
-        <p class="muted-note" id="lb-week-label">Semana actual (desde el lunes)</p>
+      <div class="modal-body form-stack">
+        <div class="lb-controls">
+          <span class="muted-note" id="lb-week-label">Semana actual</span>
+          <select id="lb-week-select" aria-label="Seleccionar semana"></select>
+        </div>
+
+        <div class="dock-label">TOP 10 DEFINITIVO DE LA SEMANA</div>
+        <div class="lb-table-wrap">
+          <table class="lb-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Usuario</th>
+                <th>Puntos</th>
+                <th>Jug.</th>
+                <th>Gan.</th>
+                <th>Perd.</th>
+              </tr>
+            </thead>
+            <tbody id="lb-top10-body"></tbody>
+          </table>
+        </div>
+
+        <div class="dock-label">RESUMEN GENERAL DE JUGADORES</div>
         <div class="lb-table-wrap">
           <table class="lb-table">
             <thead>

@@ -2,17 +2,36 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnvFile } from "./env.js";
 import { RoomManager } from "./rooms.js";
 import { UserStore } from "./store.js";
+import { MariaDbStore } from "./db.js";
+import { Mailer } from "./mailer.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+loadEnvFile(path.join(__dirname, ".env"));
+
 const PUBLIC_DIR = path.join(__dirname, "public");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "127.0.0.1";
 const MAX_JSON_BYTES = 8 * 1024;
 
 const roomManager = new RoomManager();
-const userStore = new UserStore(path.join(__dirname, "data", "users.json"));
+const mailer = new Mailer(process.env);
+
+const useMariaDb =
+  Boolean(process.env.DB_PASS) && process.env.DB_PASS !== "CAMBIAR_CLAVE_MARIADB";
+
+const store = useMariaDb
+  ? new MariaDbStore(process.env)
+  : new UserStore(path.join(__dirname, "data", "users.json"));
+
+if (useMariaDb) {
+  await store.init();
+  console.log("Conectado a MariaDB:", process.env.DB_NAME || "lizzy_db");
+} else {
+  console.log("Modo local JSON (configura DB_PASS en .env para usar MariaDB)");
+}
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -91,7 +110,7 @@ const server = http.createServer(async (req, res) => {
   if (raeMatch && req.method === "GET") {
     try {
       const upstream = await fetch(`https://rae-api.com/api/words/${encodeURIComponent(raeMatch[1])}`, {
-        headers: { "User-Agent": "LizzyWordGame/2.0" },
+        headers: { "User-Agent": "LizzyWordGame/2.3" },
         signal: AbortSignal.timeout(5000),
       });
       const body = await upstream.text();
@@ -107,12 +126,44 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API Autenticación, Puntuación y Ranking
+  // API Autenticación, Activación, Recuperación, Puntuación y Ranking
   if (reqPath === "/api/auth/register" && req.method === "POST") {
     try {
       const body = await readJsonBody(req);
-      const result = userStore.register(body.username, body.password);
-      sendJson(res, 201, result);
+      if (useMariaDb) {
+        const reg = await store.register({
+          username: body.username,
+          email: body.email,
+          password: body.password,
+        });
+        await mailer.sendActivationEmail({
+          to: reg.email,
+          username: reg.username,
+          token: reg.activationToken,
+        });
+        sendJson(res, 201, {
+          pendingActivation: true,
+          message: "Cuenta creada. Revisa tu correo para activarla antes de iniciar sesión.",
+        });
+      } else {
+        const result = store.register(body.username, body.password);
+        sendJson(res, 201, result);
+      }
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
+  if (reqPath === "/api/auth/activate" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      if (!useMariaDb) {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      const resAct = await store.activate(body.token);
+      sendJson(res, 200, { ok: true, username: resAct.username });
     } catch (err) {
       sendJson(res, 400, { error: err.message });
     }
@@ -122,7 +173,16 @@ const server = http.createServer(async (req, res) => {
   if (reqPath === "/api/auth/login" && req.method === "POST") {
     try {
       const body = await readJsonBody(req);
-      const result = userStore.login(body.username, body.password);
+      const ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || "";
+      const userAgent = req.headers["user-agent"] || "";
+      const result = useMariaDb
+        ? await store.login({
+            identifier: body.identifier || body.username,
+            password: body.password,
+            ip: String(ip).split(",")[0].trim(),
+            userAgent,
+          })
+        : store.login(body.identifier || body.username, body.password);
       sendJson(res, 200, result);
     } catch (err) {
       sendJson(res, 401, { error: err.message });
@@ -130,10 +190,48 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (reqPath === "/api/auth/forgot" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      if (useMariaDb) {
+        const info = await store.requestPasswordReset(body.email);
+        if (info) {
+          await mailer.sendRecoveryEmail({
+            to: info.email,
+            username: info.username,
+            token: info.resetToken,
+          });
+        }
+      }
+      sendJson(res, 200, {
+        ok: true,
+        message: "Si el correo está registrado, enviamos instrucciones para recuperar tu contraseña.",
+      });
+    } catch {
+      sendJson(res, 400, { error: "No se pudo procesar la solicitud." });
+    }
+    return;
+  }
+
+  if (reqPath === "/api/auth/reset" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      if (!useMariaDb) {
+        sendJson(res, 400, { error: "Recuperación disponible solo con MariaDB." });
+        return;
+      }
+      await store.resetPassword({ token: body.token, password: body.password });
+      sendJson(res, 200, { ok: true, message: "Contraseña actualizada. Ya puedes iniciar sesión." });
+    } catch (err) {
+      sendJson(res, 400, { error: err.message });
+    }
+    return;
+  }
+
   if (reqPath === "/api/auth/me" && req.method === "GET") {
     const auth = req.headers.authorization || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-    const user = userStore.getUserByToken(token);
+    const user = await store.getUserByToken(token);
     if (!user) {
       sendJson(res, 401, { error: "Sesión no válida." });
       return;
@@ -147,7 +245,9 @@ const server = http.createServer(async (req, res) => {
       const auth = req.headers.authorization || "";
       const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
       const body = await readJsonBody(req);
-      const result = userStore.recordGame(token, {
+      const result = await store.recordGame(token, {
+        mode: body.mode,
+        wordLength: body.wordLength,
         attempts: body.attempts,
         won: Boolean(body.won),
       });
@@ -159,7 +259,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (reqPath === "/api/leaderboard" && req.method === "GET") {
-    sendJson(res, 200, userStore.getLeaderboard());
+    const week = parsedUrl.searchParams.get("week") || "";
+    const lb = await store.getLeaderboard(week);
+    sendJson(res, 200, lb);
     return;
   }
 
@@ -281,5 +383,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Lizzy v2.0.0 disponible en http://${HOST}:${PORT}`);
+  console.log(`Lizzy v2.3.0 disponible en http://${HOST}:${PORT}`);
 });

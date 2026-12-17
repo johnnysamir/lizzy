@@ -1,0 +1,57 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(24) NOT NULL,
+  username_lower VARCHAR(24) NOT NULL UNIQUE,
+  email VARCHAR(160) NOT NULL,
+  email_lower VARCHAR(160) NOT NULL UNIQUE,
+  password_hash VARCHAR(200) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 0,
+  activation_token_hash CHAR(64) NULL,
+  activation_expires_at DATETIME NULL,
+  reset_token_hash CHAR(64) NULL,
+  reset_expires_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_logins (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  ip VARCHAR(64) NULL,
+  user_agent VARCHAR(255) NULL,
+  logged_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_logins_user (user_id, logged_at),
+  CONSTRAINT fk_logins_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_scores (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  mode VARCHAR(20) NOT NULL DEFAULT 'daily',
+  word_length TINYINT UNSIGNED NOT NULL DEFAULT 5,
+  attempts TINYINT UNSIGNED NOT NULL,
+  won TINYINT(1) NOT NULL,
+  points INT NOT NULL DEFAULT 0,
+  week_start DATE NOT NULL,
+  week_end DATE NOT NULL,
+  played_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_scores_user (user_id, week_start),
+  INDEX idx_scores_week (week_start),
+  CONSTRAINT fk_scores_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS weekly_top10 (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  week_start DATE NOT NULL,
+  week_end DATE NOT NULL,
+  rank_pos TINYINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  username VARCHAR(24) NOT NULL,
+  points INT NOT NULL DEFAULT 0,
+  played INT NOT NULL DEFAULT 0,
+  won INT NOT NULL DEFAULT 0,
+  lost INT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_week_rank (week_start, rank_pos),
+  INDEX idx_top10_week (week_start),
+  CONSTRAINT fk_top10_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
